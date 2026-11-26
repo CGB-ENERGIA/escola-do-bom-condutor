@@ -28,6 +28,16 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ respostas }),
     }).then(json<FinalizarTentativaRes>),
+
+  /** Hora oficial da rede (servidor), com compensação da latência. Não usa o relógio do aparelho. */
+  async horaDaRede(): Promise<Date> {
+    const t0 = performance.now();
+    const r = await fetch("/api/tempo", { cache: "no-store" }).then(json<{ agora: string }>);
+    return new Date(Date.parse(r.agora) + (performance.now() - t0) / 2);
+  },
+
+  enviarSelfie: (tentativaId: string, foto: Blob) =>
+    fetch(`/api/tentativas/${tentativaId}/selfie`, { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: foto }).then(json<{ selfie: { url: string; tiradaEm: string } }>),
 };
 
 /* ---------- área do instrutor ---------- */

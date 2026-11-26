@@ -1,13 +1,15 @@
 import { Hono } from "hono";
 import {
-  CRITERIOS_PRATICOS, REGRAS, avaliarPratica,
+  CRITERIOS_PRATICOS, PROGRAMAS, REGRAS, avaliarPratica,
   type AusentesAcao, type AvaliacaoPratica, type BaseColaboradoresRes, type Colaborador, type Categoria, type CruzamentoRes, type DashboardPraticaRes, type DashboardTeoricaRes, type DetalheTeoricaRes, type LoginInstrutorReq,
-  type Ocorrencia, type QuestaoCatalogo, type RegistroCruzamento, type RegistroPratico, type RegistroTeorico, type RegistroTeoricoDetalhe,
-  type ResumoAvaliacao,
+  type InsightsRes, type LinhaMapaCalor, type MapaCalorRes, type Ocorrencia, type PapelUsuario, type Sinistro, type Usuario, type UsuariosRes, type QuestaoCatalogo, type RegistroCruzamento, type RegistroPratico, type RegistroTeorico, type RegistroTeoricoDetalhe,
+  type ResumoAvaliacao, type Tentativa,
 } from "@ebc/shared";
-import { exigirAdmin, exigirPainel, loginPainel } from "../auth";
+import { chaveLogin, credenciaisFixas, exigirAdmin, exigirPainel, hashSenha, limparCacheUsuarios, loginPainel } from "../auth";
 import { ErroPlanilha, gerentePadrao, importar, mesmoNome, normNome, siglaBase } from "../importacao";
-import type { Repository } from "../repository";
+import { ehTransito, importarSinistros } from "../sinistros";
+import { calcularInsights } from "../insights";
+import type { Repository, UsuarioReg } from "../repository";
 import { colaboradores } from "../seed";
 
 /** PRNG determinístico (mulberry32): a demonstração sempre gera os mesmos dados. */
@@ -39,7 +41,7 @@ function gerarDemo(): RegistroTeorico[] {
     const d = new Date(agora.getFullYear(), agora.getMonth() - voltar, 1 + Math.floor(rand() * 27), 8 + Math.floor(rand() * 9), Math.floor(rand() * 60));
     const pontos = rand() < 0.12 ? 12 + Math.floor(rand() * 8) : 20 + Math.floor(rand() * 11);
     return {
-      id: `demo-${i}`, colaboradorId: c.id, nome: c.nome, matricula: c.matricula, base: c.base, gerencia: c.gerencia, coordenador: c.gerente ?? null,
+      id: `demo-${i}`, colaboradorId: c.id, nome: c.nome, matricula: c.matricula, base: c.base, gerencia: c.gerencia, coordenador: c.gerente ?? null, situacaoColab: c.situacao ?? "ATIVO",
       categoria: categorias[Math.floor(rand() * categorias.length)]!,
       pontos, pontosMaximos: REGRAS.teorica.totalQuestoes,
       aprovado: pontos >= REGRAS.teorica.acertosMinimos, tempoEsgotado: false,
@@ -49,7 +51,7 @@ function gerarDemo(): RegistroTeorico[] {
 }
 
 export function dashboardRoutes(repo: Repository) {
-  const app = new Hono<{ Variables: { instrutor: string } }>();
+  const app = new Hono<{ Variables: { instrutor: string; papel: PapelUsuario; uid: string } }>();
 
   /** POST /api/dashboard/login { usuario, senha } -> acesso do administrador ao painel. */
   app.post("/login", async (c) => {
@@ -189,6 +191,27 @@ export function dashboardRoutes(repo: Repository) {
     return c.json({ ok: true });
   });
 
+  /**
+   * POST /api/dashboard/provas/teorica/lote { tentativas: Tentativa[] } -> grava provas teóricas já realizadas (ex.: Forms).
+   * O id de cada prova é fornecido, então repetir o envio não duplica. Só entram provas de colaboradores existentes.
+   */
+  app.post("/provas/teorica/lote", async (c) => {
+    if (!editavel()) return c.json(somenteLeitura, 409);
+    const lista = ((await corpo(c)).tentativas ?? []) as Tentativa[];
+    if (!Array.isArray(lista) || lista.length === 0 || lista.length > 500) return c.json({ erro: "Envie de 1 a 500 provas." }, 400);
+    const ids = new Set((await repo.listarTentativas()).map((t) => t.id));
+    let novas = 0, atualizadas = 0;
+    for (const t of lista) {
+      const pts = t.resultado?.pontos;
+      if (!t.id || typeof t.id !== "string" || !(await repo.getColaborador(String(t.colaboradorId))) || !["carro", "caminhao", "moto"].includes(t.categoria)
+        || !data(t.finalizadaEm) || !Number.isInteger(pts) || (pts as number) < 0 || (pts as number) > REGRAS.teorica.totalQuestoes)
+        return c.json({ erro: `Prova inválida no lote (${String(t.id)}).` }, 400);
+      ids.has(t.id) ? atualizadas++ : novas++;
+      await repo.salvarTentativa(t);
+    }
+    return c.json({ novas, atualizadas });
+  });
+
   app.delete("/provas/teorica/:id", async (c) => {
     if (!editavel()) return c.json(somenteLeitura, 409);
     return (await repo.excluirTentativa(c.req.param("id"))) ? c.json({ ok: true }) : c.json({ erro: "Prova não encontrada." }, 404);
@@ -205,7 +228,7 @@ export function dashboardRoutes(repo: Repository) {
     const tipo = b.tipo === "reteste" ? "reteste" : "primeira";
     const veiculo = txt(b.veiculo) as AvaliacaoPratica["veiculo"];
     if (veiculo && !["carro", "caminhao", "moto"].includes(veiculo)) return c.json({ erro: "Veículo inválido." }, 400);
-    const programa = txt(b.programa) === "De Olho na Condução" ? "De Olho na Condução" : "Escola do Bom Condutor";
+    const programa = (PROGRAMAS as readonly string[]).find((p) => p === txt(b.programa)) ?? "Escola do Bom Condutor";
     const ocorrencias: Ocorrencia[] = (Array.isArray(b.ocorrencias) ? b.ocorrencias : [])
       .map((o) => ({ criterioId: String((o as Ocorrencia).criterioId), quantidade: Math.floor(Number((o as Ocorrencia).quantidade)) }))
       .filter((o) => o.quantidade > 0 && CRITERIOS_PRATICOS.some((x) => x.id === o.criterioId));
@@ -223,6 +246,170 @@ export function dashboardRoutes(repo: Repository) {
     return (await repo.excluirAvaliacaoPratica(c.req.param("id"))) ? c.json({ ok: true }) : c.json({ erro: "Avaliação não encontrada." }, 404);
   });
 
+  /* ---------- Usuários: credenciais de acesso (só administrador) ---------- */
+  app.use("/usuarios", exigirAdmin);
+  app.use("/usuarios/*", exigirAdmin);
+  const PAPEIS: PapelUsuario[] = ["admin", "instrutor", "consulta"];
+  const publico = ({ salt: _s, hash: _h, ...u }: UsuarioReg): Usuario => u;
+  const semTabela = { erro: "A tabela de usuários ainda não existe no banco. Rode o script scripts/supabase.sql no SQL Editor do Supabase e recarregue." };
+  const erroTabela = (e: unknown) => e instanceof Error && e.message.includes("Tabela não encontrada");
+
+  app.get("/usuarios", async (c) => {
+    try {
+      const lista = (await repo.listarUsuarios()).map(publico).sort((a, b) => a.nome.localeCompare(b.nome));
+      return c.json({ editavel: editavel(), usuarios: lista, fixos: credenciaisFixas() } satisfies UsuariosRes);
+    } catch (e) { if (erroTabela(e)) return c.json(semTabela, 503); throw e; }
+  });
+
+  /** Valida e normaliza os campos de um usuário; devolve o erro em texto quando algo está errado. */
+  const camposUsuario = (b: Record<string, unknown>) => {
+    const nome = txt(b.nome), usuario = txt(b.usuario) ?? nome, papel = b.papel as PapelUsuario;
+    if (!nome || nome.length < 3) return { erro: "Informe o nome completo (mínimo de 3 letras)." as string };
+    if (!usuario || usuario.length < 3) return { erro: "Informe o usuário de acesso (mínimo de 3 letras)." };
+    if (!PAPEIS.includes(papel)) return { erro: "Escolha o perfil do usuário." };
+    return { nome, usuario, papel };
+  };
+  const loginEmUso = async (usuario: string, ignorarId?: string) => {
+    const k = chaveLogin(usuario);
+    if (process.env.PAINEL_USUARIO && chaveLogin(process.env.PAINEL_USUARIO) === k) return true;
+    return (await repo.listarUsuarios()).some((u) => u.id !== ignorarId && chaveLogin(u.usuario) === k);
+  };
+
+  app.post("/usuarios", async (c) => {
+    if (!editavel()) return c.json(somenteLeitura, 409);
+    const b = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const f = camposUsuario(b);
+    if ("erro" in f) return c.json({ erro: f.erro }, 400);
+    const senha = typeof b.senha === "string" ? b.senha : "";
+    if (senha.length < 6) return c.json({ erro: "A senha precisa ter pelo menos 6 caracteres." }, 400);
+    try {
+      if (await loginEmUso(f.usuario)) return c.json({ erro: `O usuário “${f.usuario}” já existe. Escolha outro.` }, 409);
+      const u: UsuarioReg = { id: `u-${crypto.randomUUID().slice(0, 8)}`, ...f, ativo: b.ativo !== false, criadoEm: new Date().toISOString(), ultimoAcesso: null, ...(await hashSenha(senha)) };
+      await repo.salvarUsuario(u);
+      limparCacheUsuarios();
+      return c.json(publico(u), 201);
+    } catch (e) { if (erroTabela(e)) return c.json(semTabela, 503); throw e; }
+  });
+
+  app.put("/usuarios/:id", async (c) => {
+    if (!editavel()) return c.json(somenteLeitura, 409);
+    const id = c.req.param("id");
+    try {
+      const atual = (await repo.listarUsuarios()).find((u) => u.id === id);
+      if (!atual) return c.json({ erro: "Usuário não encontrado." }, 404);
+      const b = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+      const f = camposUsuario(b);
+      if ("erro" in f) return c.json({ erro: f.erro }, 400);
+      const ativo = b.ativo !== false;
+      if (c.get("uid") === id && (!ativo || f.papel !== atual.papel)) return c.json({ erro: "Você não pode desativar nem mudar o perfil do próprio usuário." }, 400);
+      if (await loginEmUso(f.usuario, id)) return c.json({ erro: `O usuário “${f.usuario}” já existe. Escolha outro.` }, 409);
+      let novo: UsuarioReg = { ...atual, ...f, ativo, ...(b.zerarAcesso === true ? { ultimoAcesso: null } : {}) };
+      const senha = typeof b.senha === "string" ? b.senha : "";
+      if (senha) {
+        if (senha.length < 6) return c.json({ erro: "A senha precisa ter pelo menos 6 caracteres." }, 400);
+        novo = { ...novo, ...(await hashSenha(senha)) }; // trocar a senha encerra as sessões abertas
+      }
+      await repo.salvarUsuario(novo);
+      limparCacheUsuarios();
+      return c.json(publico(novo));
+    } catch (e) { if (erroTabela(e)) return c.json(semTabela, 503); throw e; }
+  });
+
+  app.delete("/usuarios/:id", async (c) => {
+    if (!editavel()) return c.json(somenteLeitura, 409);
+    const id = c.req.param("id");
+    if (c.get("uid") === id) return c.json({ erro: "Você não pode excluir o próprio usuário." }, 400);
+    try {
+      const ok = await repo.excluirUsuario(id);
+      limparCacheUsuarios();
+      return ok ? c.json({ ok: true }) : c.json({ erro: "Usuário não encontrado." }, 404);
+    } catch (e) { if (erroTabela(e)) return c.json(semTabela, 503); throw e; }
+  });
+
+  /** GET /api/dashboard/insights?base=&gerencia=&coordenador= -> eficácia da Escola e indicadores para decisão. */
+  app.get("/insights", async (c) => {
+    const q = c.req.query();
+    let sinistros: Sinistro[] = [];
+    try { sinistros = (await repo.listarSinistros()).filter(ehTransito); }
+    catch (e) { if (!(e instanceof Error && e.message.includes("Tabela não encontrada"))) throw e; }
+    const res = calcularInsights({
+      colabs: await repo.listarColaboradores(), tentativas: await repo.listarTentativas(), praticas: await repo.listarAvaliacoesPraticas(), sinistros,
+      questoes: { carro: await repo.getQuestoes("carro"), moto: await repo.getQuestoes("moto") },
+      filtro: { base: q.base || undefined, gerencia: q.gerencia || undefined, coordenador: q.coordenador || undefined },
+    });
+    return c.json(res satisfies InsightsRes);
+  });
+
+  /* ---------- Mapa de calor: Escola do Bom Condutor x sinistros de trânsito ---------- */
+  app.use("/sinistros/*", exigirAdmin);
+
+  /** POST /api/dashboard/sinistros/importar?aplicar=0|1&nome=arquivo.xlsx -> corpo = planilha de registros de acidente. */
+  app.post("/sinistros/importar", async (c) => {
+    const aplicar = c.req.query("aplicar") === "1";
+    if (aplicar && !editavel()) return c.json(somenteLeitura, 409);
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    if (bytes.length === 0 || bytes.length > 4 * 1024 * 1024) return c.json({ erro: "Envie um arquivo de até 4 MB." }, 413);
+    try {
+      return c.json(await importarSinistros({
+        bytes, nomeArquivo: c.req.query("nome") ?? "planilha", base: await repo.listarColaboradores(), atuais: await repo.listarSinistros(),
+        aplicar, substituir: (l) => repo.substituirSinistros(l),
+      }));
+    } catch (e) {
+      if (e instanceof ErroPlanilha) return c.json({ erro: e.message }, 400);
+      throw e;
+    }
+  });
+
+  /** GET /api/dashboard/mapa-calor -> uma linha por colaborador: meses na Escola e meses de sinistro de trânsito. */
+  app.get("/mapa-calor", async (c) => {
+    const mesBr = (iso: string) => new Date(new Date(iso).getTime() - 3 * 3600_000).toISOString().slice(0, 7);
+    const linhas = new Map<string, LinhaMapaCalor>();
+    const nova = (chave: string, p: Partial<LinhaMapaCalor>): LinhaMapaCalor => {
+      const l = linhas.get(chave) ?? { chave, colaboradorId: null, nome: "", matricula: null, base: null, gerencia: null, coordenador: null, situacaoColab: null, escola: {}, sinistros: {}, detalhes: [], vinculo: null };
+      Object.assign(l, p); linhas.set(chave, l); return l;
+    };
+    const colabs = new Map((await repo.listarColaboradores()).map((x) => [x.id, x]));
+    const doColab = (id: string) => { const x = colabs.get(id); return { colaboradorId: id, nome: x?.nome ?? id, matricula: x?.matricula ?? null, base: x?.base ?? null, gerencia: x?.gerencia ?? null, coordenador: x?.gerente ?? null, situacaoColab: x?.situacao ?? "ATIVO" }; };
+
+    // Escola do Bom Condutor: prova teórica e avaliação prática do programa
+    for (const t of await repo.listarTentativas()) {
+      if (!t.finalizadaEm || !t.resultado) continue;
+      const l = nova(t.colaboradorId, doColab(t.colaboradorId)); const m = mesBr(t.finalizadaEm);
+      l.escola[m] = (l.escola[m] ?? 0) + 1;
+    }
+    for (const a of await repo.listarAvaliacoesPraticas()) {
+      if ((a.programa ?? "Escola do Bom Condutor") !== "Escola do Bom Condutor" || !a.realizadaEm) continue;
+      const l = nova(a.colaboradorId, doColab(a.colaboradorId)); const m = mesBr(a.realizadaEm);
+      l.escola[m] = (l.escola[m] ?? 0) + 1;
+    }
+    // Sinistros de trânsito (quem não foi ligado a nenhum colaborador aparece pelo nome da planilha)
+    let todos: Awaited<ReturnType<Repository["listarSinistros"]>>;
+    try { todos = await repo.listarSinistros(); }
+    catch (e) {
+      if (e instanceof Error && e.message.includes("Tabela não encontrada")) return c.json({ erro: "A tabela de sinistros ainda não existe no banco. Rode o script scripts/supabase.sql no SQL Editor do Supabase e recarregue." }, 503);
+      throw e;
+    }
+    const transito = todos.filter(ehTransito);
+    for (const s of transito) {
+      const l = s.colaboradorId ? nova(s.colaboradorId, doColab(s.colaboradorId))
+        : nova(`n:${s.nome}`, { nome: s.nome, base: s.base, gerencia: s.gerencia, coordenador: s.coordenador, situacaoColab: null, vinculo: "nenhum" });
+      const m = s.data.slice(0, 7);
+      l.sinistros[m] = (l.sinistros[m] ?? 0) + 1;
+      l.detalhes.push({ mes: m, data: s.data, definicao: s.definicao, envolvidos: s.envolvidos, gravidade: s.gravidade });
+      if (s.colaboradorId) l.vinculo = l.vinculo === "exato" ? "exato" : s.vinculo;
+    }
+    const meses = new Set<string>();
+    for (const l of linhas.values()) { for (const m of Object.keys(l.escola)) meses.add(m); for (const m of Object.keys(l.sinistros)) meses.add(m); }
+    const ord = [...meses].sort();
+    const lista: string[] = [];
+    if (ord.length) {
+      let [a, m] = ord[0]!.split("-").map(Number) as [number, number];
+      const fim = ord[ord.length - 1]!;
+      for (;;) { const k = `${a}-${String(m).padStart(2, "0")}`; lista.push(k); if (k >= fim) break; if (++m > 12) { m = 1; a++; } }
+    }
+    return c.json({ demo: false, linhas: [...linhas.values()].sort((x, y) => x.nome.localeCompare(y.nome)), meses: lista, totalSinistros: transito.length, semSinistros: todos.length === 0 } satisfies MapaCalorRes);
+  });
+
   /** GET /api/dashboard/teorica[?demo=1] -> provas teóricas finalizadas (os filtros são aplicados no navegador). */
   app.get("/teorica", async (c) => {
     if (c.req.query("demo") === "1") {
@@ -235,10 +422,10 @@ export function dashboardRoutes(repo: Repository) {
       const col = await repo.getColaborador(t.colaboradorId);
       registros.push({
         id: t.id, colaboradorId: t.colaboradorId, nome: col?.nome ?? t.colaboradorId,
-        matricula: col?.matricula ?? null, base: col?.base ?? null, gerencia: col?.gerencia ?? null, coordenador: col?.gerente ?? null,
+        matricula: col?.matricula ?? null, base: col?.base ?? null, gerencia: col?.gerencia ?? null, coordenador: col?.gerente ?? null, situacaoColab: col?.situacao ?? "ATIVO",
         categoria: t.categoria, pontos: t.resultado!.pontos, pontosMaximos: t.resultado!.pontosMaximos,
         aprovado: t.resultado!.aprovado, tempoEsgotado: !!t.resultado!.tempoEsgotado,
-        finalizadaEm: t.finalizadaEm!,
+        finalizadaEm: t.finalizadaEm!, selfieUrl: t.selfie?.url ?? null, selfieEm: t.selfie?.tiradaEm ?? null,
       });
     }
     const res: DashboardTeoricaRes = { demo: false, registros };
@@ -267,7 +454,7 @@ export function dashboardRoutes(repo: Repository) {
         const resultado = avaliarPratica(ocorrencias);
         return {
           programa: i % 7 === 6 ? "De Olho na Condução" : "Escola do Bom Condutor",
-          id: `demo-p-${i}`, colaboradorId: col.id, nome: col.nome, matricula: col.matricula, base: col.base, gerencia: col.gerencia, coordenador: col.gerente ?? null,
+          id: `demo-p-${i}`, colaboradorId: col.id, nome: col.nome, matricula: col.matricula, base: col.base, gerencia: col.gerencia, coordenador: col.gerente ?? null, situacaoColab: col.situacao ?? "ATIVO",
           tipo: rand() < 0.2 ? "reteste" : "primeira", veiculo: (["carro", "carro", "caminhao", "moto"] as const)[Math.floor(rand() * 4)]!,
           pontos: resultado.pontos, apto: resultado.apto, ocorrencias,
           descricao: resultado.apto ? "Conduziu com segurança durante todo o percurso." : "Cometeu infrações durante o percurso; orientado e encaminhado para reciclagem.",
@@ -281,7 +468,7 @@ export function dashboardRoutes(repo: Repository) {
       const col = await repo.getColaborador(a.colaboradorId);
       registros.push({
         programa: a.programa ?? "Escola do Bom Condutor", id: a.id, colaboradorId: a.colaboradorId, nome: col?.nome ?? a.colaboradorId, matricula: col?.matricula ?? null,
-        base: a.base ?? col?.base ?? null, gerencia: col?.gerencia ?? null, coordenador: col?.gerente ?? null, tipo: a.tipo, veiculo: a.veiculo,
+        base: a.base ?? col?.base ?? null, gerencia: col?.gerencia ?? null, coordenador: col?.gerente ?? null, situacaoColab: col?.situacao ?? "ATIVO", tipo: a.tipo, veiculo: a.veiculo,
         pontos: a.resultado.pontos, apto: a.resultado.apto, ocorrencias: a.ocorrencias, descricao: a.descricao ?? "",
         avaliador: a.avaliador, realizadaEm: a.realizadaEm,
       });
@@ -304,6 +491,7 @@ export function dashboardRoutes(repo: Repository) {
     const teoricas = new Map<string, Item[]>();
     const escola = new Map<string, Item[]>();
     const olho = new Map<string, Item[]>();
+    const checagem = new Map<string, Item[]>();
     const add = (m: Map<string, Item[]>, id: string, it: Item) => (m.get(id) ?? m.set(id, []).get(id)!).push(it);
     const ESCOLA = "Escola do Bom Condutor";
     const demo = c.req.query("demo") === "1";
@@ -317,24 +505,26 @@ export function dashboardRoutes(repo: Repository) {
       base.slice(10, 80).forEach((x) => { const ap = rand() < 0.45; add(escola, x.id, { data: data(), ok: ap, pontos: ap ? 0 : 4 + Math.floor(rand() * 9) }); });
       base.slice(80, 100).forEach((x) => { const ap = rand() < 0.5; add(olho, x.id, { data: data(), ok: ap, pontos: ap ? 0 : 5 }); });
       const registros: RegistroCruzamento[] = base.slice(0, 100).map((x) => ({
-        colaboradorId: x.id, nome: x.nome, matricula: x.matricula, base: x.base, gerencia: x.gerencia, coordenador: x.gerente ?? null,
-        teorica: resumir(teoricas.get(x.id) ?? []), praticaEscola: resumir(escola.get(x.id) ?? []), praticaOlho: resumir(olho.get(x.id) ?? []),
+        colaboradorId: x.id, nome: x.nome, matricula: x.matricula, base: x.base, gerencia: x.gerencia, coordenador: x.gerente ?? null, situacaoColab: x.situacao ?? "ATIVO",
+        teorica: resumir(teoricas.get(x.id) ?? []), praticaEscola: resumir(escola.get(x.id) ?? []), praticaOlho: resumir(olho.get(x.id) ?? []), praticaChecagem: null,
       }));
       return c.json({ demo: true, registros } satisfies CruzamentoRes);
     }
 
     for (const t of (await repo.listarTentativas()).filter((x) => x.finalizadaEm && x.resultado))
       add(teoricas, t.colaboradorId, { data: t.finalizadaEm!, ok: t.resultado!.aprovado, pontos: t.resultado!.pontos });
-    for (const a of await repo.listarAvaliacoesPraticas())
-      add((a.programa ?? ESCOLA) === ESCOLA ? escola : olho, a.colaboradorId, { data: a.realizadaEm, ok: a.resultado.apto, pontos: a.resultado.pontos });
+    for (const a of await repo.listarAvaliacoesPraticas()) {
+      const prog = a.programa ?? ESCOLA;
+      add(prog === ESCOLA ? escola : prog === "Checagem in loco" ? checagem : olho, a.colaboradorId, { data: a.realizadaEm, ok: a.resultado.apto, pontos: a.resultado.pontos });
+    }
 
-    const ids = new Set([...teoricas.keys(), ...escola.keys(), ...olho.keys()]);
+    const ids = new Set([...teoricas.keys(), ...escola.keys(), ...olho.keys(), ...checagem.keys()]);
     const registros: RegistroCruzamento[] = [];
     for (const id of ids) {
       const col = await repo.getColaborador(id);
       registros.push({
-        colaboradorId: id, nome: col?.nome ?? id, matricula: col?.matricula ?? null, base: col?.base ?? null, gerencia: col?.gerencia ?? null, coordenador: col?.gerente ?? null,
-        teorica: resumir(teoricas.get(id) ?? []), praticaEscola: resumir(escola.get(id) ?? []), praticaOlho: resumir(olho.get(id) ?? []),
+        colaboradorId: id, nome: col?.nome ?? id, matricula: col?.matricula ?? null, base: col?.base ?? null, gerencia: col?.gerencia ?? null, coordenador: col?.gerente ?? null, situacaoColab: col?.situacao ?? "ATIVO",
+        teorica: resumir(teoricas.get(id) ?? []), praticaEscola: resumir(escola.get(id) ?? []), praticaOlho: resumir(olho.get(id) ?? []), praticaChecagem: resumir(checagem.get(id) ?? []),
       });
     }
     return c.json({ demo: false, registros } satisfies CruzamentoRes);
@@ -385,7 +575,7 @@ export function dashboardRoutes(repo: Repository) {
         .map((q) => [q.id, respostas[q.id] ?? null]);
       registros.push({
         id: t.id, colaboradorId: t.colaboradorId, nome: col?.nome ?? t.colaboradorId,
-        matricula: col?.matricula ?? null, base: col?.base ?? null, gerencia: col?.gerencia ?? null, coordenador: col?.gerente ?? null,
+        matricula: col?.matricula ?? null, base: col?.base ?? null, gerencia: col?.gerencia ?? null, coordenador: col?.gerente ?? null, situacaoColab: col?.situacao ?? "ATIVO",
         categoria: t.categoria, pontos: t.resultado!.pontos, pontosMaximos: t.resultado!.pontosMaximos,
         aprovado: t.resultado!.aprovado, tempoEsgotado: !!t.resultado!.tempoEsgotado, finalizadaEm: t.finalizadaEm!, erros,
       });

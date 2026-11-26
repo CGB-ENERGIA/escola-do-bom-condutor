@@ -44,3 +44,7 @@ export const CATEGORIAS = {
   caminhao: "Caminhão",
   moto: "Motocicleta",
 } as const;
+
+/** Provas (programas) em que a avaliação prática pode ser aplicada. */
+export const PROGRAMAS = ["Escola do Bom Condutor", "De Olho na Condução", "Checagem in loco"] as const;
+export type Programa = (typeof PROGRAMAS)[number];

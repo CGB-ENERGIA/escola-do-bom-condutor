@@ -1,6 +1,6 @@
 import postgres from "postgres";
-import type { AvaliacaoPratica, Categoria, Colaborador, Evidencia, Tentativa } from "@ebc/shared";
-import { MemoryRepository, buscarEm, type Repository } from "./repository";
+import type { AvaliacaoPratica, Categoria, Colaborador, Evidencia, Sinistro, Tentativa } from "@ebc/shared";
+import { MemoryRepository, buscarEm, type Repository, type UsuarioReg } from "./repository";
 import { avaliacoesPraticasHistorico, colaboradores } from "./seed";
 
 /**
@@ -31,6 +31,8 @@ export class PgRepository implements Repository {
         id text primary key, realizada_em timestamptz, dados jsonb not null)`;
       await sql`create table if not exists evidencias (
         id text primary key, meta jsonb not null, imagem bytea not null)`;
+      await sql`create table if not exists sinistros (id text primary key, dados jsonb not null)`;
+      await sql`create table if not exists usuarios (id text primary key, dados jsonb not null)`;
       await sql`create table if not exists colaboradores (
         id text primary key, dados jsonb not null, atualizado_em timestamptz not null default now())`;
       // base de colaboradores: carregada do seed uma única vez (depois só muda pela tela de Configuração)
@@ -108,6 +110,34 @@ export class PgRepository implements Repository {
   async listarAvaliacoesPraticas() {
     await this.iniciar();
     return (await this.sql<{ dados: AvaliacaoPratica }[]>`select dados from avaliacoes_praticas order by realizada_em desc nulls last`).map((r) => r.dados);
+  }
+
+  async listarUsuarios() {
+    await this.iniciar();
+    return (await this.sql<{ dados: UsuarioReg }[]>`select dados from usuarios order by dados->>'nome'`).map((r) => r.dados);
+  }
+  async salvarUsuario(u: UsuarioReg) {
+    await this.iniciar();
+    await this.sql`insert into usuarios (id, dados) values (${u.id}, ${this.sql.json(u as never)}) on conflict (id) do update set dados = excluded.dados`;
+  }
+  async excluirUsuario(id: string) {
+    await this.iniciar();
+    return (await this.sql`delete from usuarios where id = ${id}`).count > 0;
+  }
+
+  async listarSinistros() {
+    await this.iniciar();
+    return (await this.sql<{ dados: Sinistro }[]>`select dados from sinistros order by dados->>'data'`).map((r) => r.dados);
+  }
+  async substituirSinistros(lista: Sinistro[]) {
+    await this.iniciar();
+    await this.sql.begin(async (tx) => {
+      await tx`delete from sinistros`;
+      for (let i = 0; i < lista.length; i += 200) {
+        const linhas = lista.slice(i, i + 200).map((s) => ({ id: s.id, dados: tx.json(s as never) }));
+        await tx`insert into sinistros ${tx(linhas, "id", "dados")}`;
+      }
+    });
   }
 
   async salvarEvidencia(meta: Evidencia, imagem: Uint8Array) {

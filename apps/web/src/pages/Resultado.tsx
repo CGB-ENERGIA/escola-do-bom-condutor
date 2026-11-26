@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { CATEGORIAS, REGRAS } from "@ebc/shared";
 import Fundo from "../components/Fundo";
+import SelfieComprovante from "../components/SelfieComprovante";
 import { Fechar } from "../components/Icones";
 import { useSessao } from "../lib/sessao";
 
@@ -22,7 +23,30 @@ function useContador(alvo: number, ms = 900) {
   return n;
 }
 
+/** Depois de finalizar a prova vem a selfie; só então o resultado aparece. */
 export default function Resultado() {
+  const { sessao, selfieFeita } = useSessao();
+  const { prova, resultado } = sessao;
+  if (!prova || !resultado) return <Navigate to="/" replace />;
+  if (!sessao.selfie) {
+    return (
+      <>
+        <Fundo />
+        <section className="mx-auto max-w-md space-y-5 text-center">
+          <div className="au">
+            <p className="chip chip-ok">Prova finalizada</p>
+            <h1 className="mt-3 text-2xl font-extrabold tracking-tight">Última etapa: sua <span style={{ color: "var(--p)" }}>selfie</span></h1>
+            <p className="muted mt-1 text-sm">{prova.colaborador.nome} · {CATEGORIAS[prova.categoria]}. Tire a selfie para ver o seu resultado.</p>
+          </div>
+          <SelfieComprovante tentativaId={prova.tentativaId} nome={prova.colaborador.nome} onConcluir={selfieFeita} />
+        </section>
+      </>
+    );
+  }
+  return <Placar />;
+}
+
+function Placar() {
   const nav = useNavigate();
   const { sessao, sair } = useSessao();
   const { prova, resultado } = sessao;
@@ -75,6 +99,7 @@ export default function Resultado() {
           </p>
         </div>
 
+        <p className="chip chip-ok af mx-auto">Selfie registrada · treinamento comprovado</p>
         <button onClick={() => { sair(); nav("/", { replace: true }); }} className="btn btn-g btn-block au d3">
           Voltar ao início
         </button>

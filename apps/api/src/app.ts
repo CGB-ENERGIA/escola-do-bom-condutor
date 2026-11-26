@@ -3,6 +3,7 @@ import { cors } from "hono/cors";
 import { MemoryRepository, type Repository } from "./repository";
 import { PgRepository } from "./repositoryPg";
 import { SupabaseRepository } from "./repositorySupabase";
+import { usarUsuarios } from "./auth";
 import { colaboradoresRoutes } from "./routes/colaboradores";
 import { provaRoutes } from "./routes/prova";
 import { adminRoutes } from "./routes/admin";
@@ -21,6 +22,7 @@ export function criarRepositorio(): Repository {
 }
 
 export function criarApp(repo: Repository = criarRepositorio()) {
+  usarUsuarios(repo);
   const app = new Hono();
 
   app.use("/api/*", cors());

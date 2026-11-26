@@ -4,6 +4,7 @@ import type { RegistroPratico } from "@ebc/shared";
 import { CabecalhoPagina } from "../components/Layout";
 import { Barras, BarrasDuplas, ListaContagem, Painel, Rosca } from "../components/Graficos";
 import { api, useAtualizacao } from "../lib/api";
+import { BotaoFotografia, descreverFiltros, resumirLinhas } from "../lib/fotografia";
 import { BarraFiltros, Indicadores, agrupar, chaveMes, derivar, rotuloMes, useFiltros, type Filtravel } from "../lib/filtros";
 
 type Linha = RegistroPratico & Filtravel;
@@ -18,7 +19,7 @@ export default function Pratica() {
 
   // O relatório de Prática é da Escola do Bom Condutor; o De Olho na Condução aparece no Detalhamento.
   const todas: Linha[] = useMemo(() => (dados?.registros ?? []).filter((r) => r.programa === "Escola do Bom Condutor").map((r) => ({
-    ...r, ...derivar(r.realizadaEm, r.gerencia, r.base, r.coordenador), ok: r.apto, colabId: r.colaboradorId, colabNome: r.nome,
+    ...r, ...derivar(r.realizadaEm, r.gerencia, r.base, r.coordenador, r.situacaoColab), ok: r.apto, colabId: r.colaboradorId, colabNome: r.nome,
   })), [dados]);
 
   const linhas = todas.filter((l) => passa(l));
@@ -44,7 +45,20 @@ export default function Pratica() {
 
   return (
     <section className="space-y-5">
-      <CabecalhoPagina titulo="Avaliação" destaque="Prática" sub="Resultados das avaliações práticas · clique nos gráficos para filtrar." atualizadoEm={atualizadoEm} demo={demo} />
+      <CabecalhoPagina titulo="Avaliação" destaque="Prática" sub="Resultados das avaliações práticas · clique nos gráficos para filtrar." atualizadoEm={atualizadoEm} demo={demo}>
+        {dados && todas.length > 0 && (
+          <BotaoFotografia montar={() => ({
+            titulo: "Avaliação", destaque: "Prática", filtros: descreverFiltros(f, todas.find((l) => l.colabId === f.colaborador)?.colabNome, { sim: "Aptos", nao: "Inaptos" }),
+            kpis: [
+              { rot: "Qnt Colab AP", val: String(linhas.length), cor: "suave" },
+              { rot: "Aptos AP", val: String(aptos), cor: "verde" },
+              { rot: "Inaptos AP", val: String(inaptos), cor: "vermelho" },
+              { rot: "Reteste", val: String(linhas.filter((l) => l.tipo === "reteste").length), cor: "ambar" },
+            ],
+            ...resumirLinhas(linhas), arquivo: `Avaliacao-Pratica-${new Date().toISOString().slice(0, 10)}`,
+          })} />
+        )}
+      </CabecalhoPagina>
       <BarraFiltros todas={todas} ctl={ctl} situacao={{ sim: "Aptos", nao: "Inaptos" }} />
 
       {demo && <p className="chip chip-warn af">DADOS DE DEMONSTRAÇÃO (fictícios)</p>}

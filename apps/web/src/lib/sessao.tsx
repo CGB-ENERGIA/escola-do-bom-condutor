@@ -5,9 +5,12 @@ export type Sessao = {
   prova?: IniciarTentativaRes;
   respostas: Respostas;
   resultado?: ResultadoTeorico;
+  /** Selfie de comprovação já enviada. */
+  selfie?: boolean;
 };
 
 type Ctx = {
+  selfieFeita: () => void;
   sessao: Sessao;
   iniciar: (p: IniciarTentativaRes) => void;
   responder: (questaoId: string, alternativaId: string) => void;
@@ -41,6 +44,7 @@ export function SessaoProvider({ children }: { children: ReactNode }) {
     iniciar: (prova) => setSessao({ prova, respostas: {} }),
     responder: (q, a) => setSessao((s) => ({ ...s, respostas: { ...s.respostas, [q]: a } })),
     concluir: (resultado) => setSessao((s) => ({ ...s, resultado })),
+    selfieFeita: () => setSessao((s) => ({ ...s, selfie: true })),
     sair: () => setSessao(VAZIA),
   };
   return <SessaoCtx.Provider value={value}>{children}</SessaoCtx.Provider>;

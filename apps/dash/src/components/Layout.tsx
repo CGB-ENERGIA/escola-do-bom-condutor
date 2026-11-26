@@ -1,17 +1,23 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Banco, Detalhe, Engrenagem, Grafico, Lista, Lua, Relatorio, Sair, Sol, TelaCheia, Volante } from "./Icones";
+import { Banco, Chave, Detalhe, Grafico, Lampada, Lista, Lua, MapaCalor as MapaIcone, Pergunta, Pessoas, Relatorio, Sair, Sol, TelaCheia, Volante } from "./Icones";
 import { sessao } from "../lib/api";
 import { useTema } from "../lib/theme";
 
-const MENU = [
+const TODOS = [
   { to: "/", rot: "Dash", Icone: Grafico, fim: true },
   { to: "/teorica", rot: "Avaliação Teórica", Icone: Lista },
   { to: "/pratica", rot: "Avaliação Prática", Icone: Volante },
   { to: "/detalhamento", rot: "Detalhamento", Icone: Detalhe },
+  { to: "/mapa-de-calor", rot: "Mapa de calor", Icone: MapaIcone },
+  { to: "/insights", rot: "Insights", Icone: Lampada },
+  { to: "/questoes", rot: "Questões e respostas", Icone: Pergunta },
   { to: "/banco-de-dados", rot: "Banco de dados", Icone: Banco },
-  { to: "/configuracao", rot: "Configuração", Icone: Engrenagem },
+  { to: "/colaboradores", rot: "Colaboradores", Icone: Pessoas },
+  { to: "/usuarios", rot: "Usuários", Icone: Chave },
 ];
+/** Telas que só o administrador usa: quem tem perfil de consulta não as vê no menu. */
+const SO_ADMIN = new Set(["/questoes", "/banco-de-dados", "/colaboradores", "/usuarios"]);
 
 const DESENVOLVEDOR = "Marcus Vinicius Silva Queiros";
 const CHAVE_MENU = "ebc:menu-recolhido";
@@ -46,6 +52,8 @@ export default function Layout() {
   const nav = useNavigate();
   const { search } = useLocation();
   const s = sessao.get();
+  const ehAdmin = !s?.papel || s.papel === "admin"; // sessões antigas (sem perfil) eram sempre do administrador
+  const MENU = TODOS.filter((m) => ehAdmin || !SO_ADMIN.has(m.to));
   const [recolhido, setRecolhido] = useState(lerRecolhido);
 
   const alternarMenu = () => setRecolhido((v) => {
@@ -58,7 +66,7 @@ export default function Layout() {
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[var(--menu-w)_1fr] lg:transition-[grid-template-columns] lg:duration-300"
       style={{ "--menu-w": recolhido ? "4.75rem" : "15.5rem" } as CSSProperties}>
-      <aside className="topbar lg:!sticky lg:top-0 lg:h-dvh lg:overflow-hidden lg:border-b-0 lg:border-r">
+      <aside className="topbar menu-lateral lg:!sticky lg:top-0 lg:h-dvh lg:overflow-hidden lg:border-b-0 lg:border-r">
         <div className="flex items-center justify-between gap-3 px-4 py-3 lg:h-full lg:flex-col lg:items-stretch lg:gap-6 lg:px-3 lg:py-5">
           <div className={`flex items-center gap-2.5 ${recolhido ? "lg:flex-col lg:gap-3" : ""}`}>
             <span className="grid shrink-0 place-items-center rounded-xl" style={{ width: 38, height: 38, background: "var(--p)", color: "var(--p-fg)" }}>
@@ -68,10 +76,6 @@ export default function Layout() {
               <p className="text-sm font-extrabold">Escola do Bom Condutor</p>
               <p className="faint text-[0.7rem] font-semibold">Relatórios</p>
             </div>
-            <button type="button" onClick={alternarMenu} className="icon-btn hidden shrink-0 lg:inline-flex"
-              aria-label={recolhido ? "Expandir menu" : "Recolher menu"} title={recolhido ? "Expandir menu" : "Recolher menu"} aria-expanded={!recolhido}>
-              <IconeMenu recolhido={recolhido} />
-            </button>
           </div>
 
           <nav className="hidden flex-col gap-1 lg:flex" aria-label="Menu">
@@ -115,6 +119,13 @@ export default function Layout() {
           ))}
         </nav>
       </aside>
+
+      {/* Botão de recolher/expandir o menu: fica do lado de fora, na borda do menu (só no desktop) */}
+      <button type="button" onClick={alternarMenu} className="icon-btn menu-toggle hidden lg:inline-flex"
+        style={{ left: "calc(var(--menu-w) - 1.1rem)" }}
+        aria-label={recolhido ? "Expandir menu" : "Recolher menu"} title={recolhido ? "Expandir menu" : "Recolher menu"} aria-expanded={!recolhido}>
+        <IconeMenu recolhido={recolhido} />
+      </button>
 
       <main className="min-w-0 px-3 py-5 sm:px-6 sm:py-6 lg:px-8">
         <Outlet />

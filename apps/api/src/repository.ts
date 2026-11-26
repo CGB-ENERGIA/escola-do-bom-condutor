@@ -1,6 +1,9 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { AvaliacaoPratica, Colaborador, Evidencia, Questao, Categoria, Tentativa } from "@ebc/shared";
+import type { AvaliacaoPratica, Colaborador, Evidencia, Questao, Categoria, Sinistro, Tentativa, Usuario } from "@ebc/shared";
+
+/** Usuário como guardado no banco: o mesmo de `Usuario` + sal e hash da senha. */
+export type UsuarioReg = Usuario & { salt: string; hash: string };
 import { avaliacoesPraticasHistorico, colaboradores, questoesPorCategoria } from "./seed";
 
 /**
@@ -24,6 +27,13 @@ export interface Repository {
   salvarAvaliacaoPratica(a: AvaliacaoPratica): Promise<void>;
   listarAvaliacoesPraticas(): Promise<AvaliacaoPratica[]>;
   excluirAvaliacaoPratica(id: string): Promise<boolean>;
+  /** Usuários com senha (hash). Só a API enxerga o hash: as rotas nunca o devolvem. */
+  listarUsuarios(): Promise<UsuarioReg[]>;
+  salvarUsuario(u: UsuarioReg): Promise<void>;
+  excluirUsuario(id: string): Promise<boolean>;
+  /** Registros de acidente (planilha). `substituirSinistros` troca o conjunto inteiro pelo da planilha nova. */
+  listarSinistros(): Promise<Sinistro[]>;
+  substituirSinistros(lista: Sinistro[]): Promise<void>;
   salvarEvidencia(meta: Evidencia, imagem: Uint8Array): Promise<void>;
   getEvidencia(id: string): Promise<Evidencia | null>;
   getEvidenciaImagem(id: string): Promise<Uint8Array | null>;
@@ -73,6 +83,13 @@ export class MemoryRepository implements Repository {
   async salvarAvaliacaoPratica(a: AvaliacaoPratica) { this.praticas.set(a.id, a); }
   async listarAvaliacoesPraticas() { return [...this.praticas.values()]; }
   async excluirAvaliacaoPratica(id: string) { return this.praticas.delete(id); }
+  private usuarios = new Map<string, UsuarioReg>();
+  async listarUsuarios() { return [...this.usuarios.values()]; }
+  async salvarUsuario(u: UsuarioReg) { this.usuarios.set(u.id, u); }
+  async excluirUsuario(id: string) { return this.usuarios.delete(id); }
+  private sinistros = new Map<string, Sinistro>();
+  async listarSinistros() { return [...this.sinistros.values()]; }
+  async substituirSinistros(lista: Sinistro[]) { this.sinistros = new Map(lista.map((s) => [s.id, s])); }
 
   async salvarEvidencia(meta: Evidencia, imagem: Uint8Array) {
     await mkdir(PASTA, { recursive: true });

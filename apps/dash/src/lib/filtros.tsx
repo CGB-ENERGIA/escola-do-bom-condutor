@@ -6,11 +6,17 @@ export const MESES_LONGO = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "
 export const SEM = "(sem informação)";
 
 export type Situacao = "" | "sim" | "nao";
-export type Filtros = { ano: string; mes: string; gerencia: string; base: string; coordenador: string; colaborador: string; situacao: Situacao };
-export const LIMPO: Filtros = { ano: "", mes: "", gerencia: "", base: "", coordenador: "", colaborador: "", situacao: "" };
+/** `status` = situação do colaborador na base (Ativo, Férias...); `situacao` = resultado (aprovado/apto...). */
+export type Filtros = { ano: string; mes: string; gerencia: string; base: string; coordenador: string; status: string; colaborador: string; situacao: Situacao };
+export const LIMPO: Filtros = { ano: "", mes: "", gerencia: "", base: "", coordenador: "", status: "", colaborador: "", situacao: "" };
 
 /** Campos que todo registro do painel precisa ter para ser filtrado. */
-export type Filtravel = { ano: number; mes: number; gerenciaK: string; baseK: string; coordK: string; ok: boolean; colabId: string; colabNome: string };
+export type Filtravel = { ano: number; mes: number; gerenciaK: string; baseK: string; coordK: string; statusK: string; ok: boolean; colabId: string; colabNome: string };
+
+/** Situações do colaborador na base, na ordem do filtro. */
+const ORDEM_STATUS = ["ATIVO", "FÉRIAS", "AFASTADO", "DESLIGADO", "FORA DA BASE"];
+export const rotuloStatus = (s: string) => (s === "FORA DA BASE" ? "Fora da base" : s.charAt(0) + s.slice(1).toLowerCase());
+export const ordenarStatus = (xs: string[]) => [...xs].sort((a, b) => (ORDEM_STATUS.indexOf(a) + 99) % 99 - (ORDEM_STATUS.indexOf(b) + 99) % 99 || a.localeCompare(b));
 
 export const media = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
 
@@ -32,9 +38,9 @@ export function siglaBase(base: string | null): string {
 }
 
 /** Derivados de data/base/gerência usados pelos filtros. */
-export function derivar(data: string | null, gerencia: string | null, base: string | null, coordenador?: string | null) {
+export function derivar(data: string | null, gerencia: string | null, base: string | null, coordenador?: string | null, status?: string | null) {
   const d = data ? new Date(data) : null;
-  return { ano: d ? d.getFullYear() : 0, mes: d ? d.getMonth() + 1 : 0, gerenciaK: gerencia ?? SEM, baseK: siglaBase(base), coordK: coordenador ?? SEM };
+  return { ano: d ? d.getFullYear() : 0, mes: d ? d.getMonth() + 1 : 0, gerenciaK: gerencia ?? SEM, baseK: siglaBase(base), coordK: coordenador ?? SEM, statusK: status ?? "ATIVO" };
 }
 
 /** Estado dos filtros + função que diz se uma linha passa (cada gráfico pode ignorar o próprio filtro). */
@@ -49,6 +55,7 @@ export function useFiltros<T extends Filtravel>() {
     (ignorar === "gerencia" || !f.gerencia || l.gerenciaK === f.gerencia) &&
     (ignorar === "base" || !f.base || l.baseK === f.base) &&
     (ignorar === "coordenador" || !f.coordenador || l.coordK === f.coordenador) &&
+    (ignorar === "status" || !f.status || l.statusK === f.status) &&
     (ignorar === "colaborador" || !f.colaborador || l.colabId === f.colaborador) &&
     (ignorar === "situacao" || !f.situacao || (f.situacao === "sim") === l.ok);
   return { f, set, alternar, passa, limpar: () => setF(LIMPO) };
@@ -70,12 +77,13 @@ export function BarraFiltros<T extends Filtravel>({ todas, ctl, situacao, extra,
   const gerencias = [...new Set(todas.map((l) => l.gerenciaK))].sort();
   const bases = [...new Set(todas.map((l) => l.baseK))].sort();
   const coordenadores = [...new Set(todas.map((l) => l.coordK))].sort();
+  const statusLista = ordenarStatus([...new Set(todas.map((l) => l.statusK))]);
   const ativos = (Object.keys(f) as (keyof Filtros)[]).filter((k) => f[k]);
   const sel = "inp !py-2.5 !text-sm";
   const rotSit = (v: Situacao) => (v === "sim" ? situacao?.sim : v === "nao" ? situacao?.nao : "");
   return (
     <div className="card au d1 p-4 sm:p-5">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
         <label className="text-xs font-semibold">Ano
           <select value={f.ano} onChange={(e) => set({ ano: e.target.value })} className={`${sel} mt-1`}>
             <option value="">Todos</option>{anos.map((a) => <option key={a} value={a}>{a}</option>)}
@@ -99,6 +107,11 @@ export function BarraFiltros<T extends Filtravel>({ todas, ctl, situacao, extra,
         <label className="text-xs font-semibold">Coordenador
           <select value={f.coordenador} onChange={(e) => set({ coordenador: e.target.value })} className={`${sel} mt-1`}>
             <option value="">Todos</option>{coordenadores.map((g) => <option key={g}>{g}</option>)}
+          </select>
+        </label>
+        <label className="text-xs font-semibold">Situação do colab.
+          <select value={f.status} onChange={(e) => set({ status: e.target.value })} className={`${sel} mt-1`}>
+            <option value="">Todas</option>{statusLista.map((s) => <option key={s} value={s}>{rotuloStatus(s)}</option>)}
           </select>
         </label>
         {busca && (
@@ -127,7 +140,7 @@ export function BarraFiltros<T extends Filtravel>({ todas, ctl, situacao, extra,
         <div className="af mt-3 flex flex-wrap items-center gap-2">
           {ativos.map((k) => (
             <button key={k} onClick={() => set({ [k]: "" })} className="chip chip-ok" style={{ border: 0, cursor: "pointer" }}>
-              {k === "mes" ? MESES_LONGO[Number(f.mes) - 1] : k === "situacao" ? rotSit(f.situacao) : k === "colaborador" ? (todas.find((l) => l.colabId === f.colaborador)?.colabNome ?? f.colaborador) : f[k]} <Fechar width={12} height={12} />
+              {k === "mes" ? MESES_LONGO[Number(f.mes) - 1] : k === "situacao" ? rotSit(f.situacao) : k === "colaborador" ? (todas.find((l) => l.colabId === f.colaborador)?.colabNome ?? f.colaborador) : k === "status" ? rotuloStatus(f.status) : f[k]} <Fechar width={12} height={12} />
             </button>
           ))}
           {ativos.length > 0 && <button onClick={limpar} className="link text-xs">Limpar filtros</button>}

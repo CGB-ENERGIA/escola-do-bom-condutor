@@ -37,7 +37,6 @@ function Layout() {
             <span className="text-[0.95rem] font-bold tracking-tight">Escola do Bom Condutor</span>
           </Link>
           <div className="flex items-center gap-2">
-            <span className="chip chip-warn hidden sm:inline-flex">MODO TESTE</span>
             <BotaoTema />
           </div>
         </div>

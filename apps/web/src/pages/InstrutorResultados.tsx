@@ -49,6 +49,7 @@ export default function InstrutorResultados() {
         <select value={programa} onChange={(e) => setPrograma(e.target.value)} className="inp">
           <option value="Escola do Bom Condutor">Escola do Bom Condutor</option>
           <option value="De Olho na Condução">De Olho na Condução</option>
+          <option value="Checagem in loco">Checagem in loco</option>
           <option value="">Todos</option>
         </select>
       </div>

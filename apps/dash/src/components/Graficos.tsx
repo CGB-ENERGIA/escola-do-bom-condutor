@@ -35,7 +35,7 @@ function TipCard({ x, y, titulo, cor, linhas }: TipDados) {
 }
 
 /** Controla o cartão de detalhes de um gráfico: `props(conteudo)` vai no elemento, `node` vai no fim do gráfico. */
-function useTip() {
+export function useTip() {
   const [tip, setTip] = useState<TipDados | null>(null);
   const mostrar = (e: MouseEvent, c: TipConteudo) => setTip({ x: e.clientX, y: e.clientY, ...c });
   return {

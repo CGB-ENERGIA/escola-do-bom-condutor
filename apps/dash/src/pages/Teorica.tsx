@@ -4,6 +4,7 @@ import { REGRAS, type RegistroTeorico } from "@ebc/shared";
 import { CabecalhoPagina } from "../components/Layout";
 import { Barras, BarrasDuplas, Painel, Ranking, Rosca, fmt } from "../components/Graficos";
 import { api, useAtualizacao } from "../lib/api";
+import { BotaoFotografia, descreverFiltros, resumirLinhas } from "../lib/fotografia";
 import { BarraFiltros, Indicadores, agrupar, chaveMes, derivar, media, rotuloMes, useFiltros, type Filtravel } from "../lib/filtros";
 
 type Linha = RegistroTeorico & Filtravel;
@@ -17,7 +18,7 @@ export default function Teorica() {
   const { f, set, alternar, passa } = ctl;
 
   const todas: Linha[] = useMemo(() => (dados?.registros ?? []).map((r) => ({
-    ...r, ...derivar(r.finalizadaEm, r.gerencia, r.base, r.coordenador), ok: r.aprovado, colabId: r.colaboradorId, colabNome: r.nome,
+    ...r, ...derivar(r.finalizadaEm, r.gerencia, r.base, r.coordenador, r.situacaoColab), ok: r.aprovado, colabId: r.colaboradorId, colabNome: r.nome,
   })), [dados]);
 
   const linhas = todas.filter((l) => passa(l));
@@ -42,7 +43,20 @@ export default function Teorica() {
 
   return (
     <section className="space-y-5">
-      <CabecalhoPagina titulo="Avaliação" destaque="Teórica" sub="Resultados das provas teóricas · clique nos gráficos para filtrar." atualizadoEm={atualizadoEm} demo={demo} />
+      <CabecalhoPagina titulo="Avaliação" destaque="Teórica" sub="Resultados das provas teóricas · clique nos gráficos para filtrar." atualizadoEm={atualizadoEm} demo={demo}>
+        {dados && todas.length > 0 && (
+          <BotaoFotografia montar={() => ({
+            titulo: "Avaliação", destaque: "Teórica", filtros: descreverFiltros(f, todas.find((l) => l.colabId === f.colaborador)?.colabNome, { sim: "Aptos", nao: "Inaptos" }),
+            kpis: [
+              { rot: "Avaliados", val: String(linhas.length), cor: "azul" },
+              { rot: "Aptos", val: String(aptos), cor: "verde" },
+              { rot: "Inaptos", val: linhas.length ? String(inaptos) : "—", cor: "vermelho" },
+              { rot: "Média AT", val: linhas.length ? fmt(media(linhas.map((l) => l.pontos))) : "—", cor: "suave" },
+            ],
+            ...resumirLinhas(linhas), arquivo: `Avaliacao-Teorica-${new Date().toISOString().slice(0, 10)}`,
+          })} />
+        )}
+      </CabecalhoPagina>
       <BarraFiltros todas={todas} ctl={ctl} situacao={{ sim: "Aptos", nao: "Inaptos" }} />
 
       {demo && <p className="chip chip-warn af">DADOS DE DEMONSTRAÇÃO (fictícios)</p>}

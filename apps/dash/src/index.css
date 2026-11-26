@@ -304,6 +304,23 @@ html, body { overflow-x: clip; }
 @keyframes pontoSobe { 0% { transform: translateY(0) translateX(0); opacity: 0; } 12% { opacity: .55; } 50% { transform: translateY(-55vh) translateX(18px); } 88% { opacity: .4; } 100% { transform: translateY(-112vh) translateX(-14px); opacity: 0; } }
 
 /* Tabelas dos relatorios */
+/* Mapa de calor: verde = Escola (segurança), vermelho = sinistro (perigo), laranja = atenção, azul = reforço, violeta = lacuna */
+:root { --v: #7c4dcc; }
+.dark { --v: #b79cff; }
+.chip-info { background: color-mix(in srgb, var(--i) 14%, transparent); color: var(--i); }
+.chip-vio { background: color-mix(in srgb, var(--v) 14%, transparent); color: var(--v); }
+.mapa-wrap { overflow: auto; max-height: 72vh; border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); }
+.mapa { border-collapse: separate; border-spacing: 0; font-size: .8rem; min-width: 100%; }
+.mapa th, .mapa td { padding: 0; border-bottom: 1px solid var(--border); }
+.mapa thead th { position: sticky; top: 0; z-index: 3; background: var(--surface-2); color: var(--fg-muted); font-weight: 800; font-size: .7rem; letter-spacing: .04em; text-transform: uppercase; padding: .6rem .4rem; text-align: center; white-space: nowrap; }
+.mapa .nome { position: sticky; left: 0; z-index: 2; background: var(--surface); padding: .5rem .8rem; text-align: left; min-width: 15rem; max-width: 18rem; border-right: 1px solid var(--border); }
+.mapa thead .nome { z-index: 4; background: var(--surface-2); text-transform: uppercase; }
+.mapa tbody tr:hover .nome, .mapa tbody tr:hover td { filter: brightness(1.06); }
+.mapa .cel { min-width: 3.6rem; height: 2.6rem; text-align: center; font-weight: 800; font-size: .72rem; border-left: 1px solid var(--border); }
+.mapa .cel span { display: inline-block; padding: .1rem .35rem; border-radius: .4rem; background: color-mix(in srgb, var(--surface) 55%, transparent); }
+.mapa .sit { padding: .4rem .7rem; white-space: nowrap; border-left: 1px solid var(--border); }
+.mapa-leg { display: inline-flex; align-items: center; gap: .45rem; font-size: .75rem; font-weight: 600; color: var(--fg-muted); }
+.mapa-leg i { display: inline-block; width: 1.1rem; height: .9rem; border-radius: .3rem; border: 1px solid var(--border); }
 .tabela-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); }
 .tabela { width: 100%; border-collapse: collapse; font-size: .82rem; }
 .tabela th { text-align: left; padding: .7rem .85rem; background: var(--surface-2); color: var(--fg-muted); font-weight: 800; font-size: .7rem; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; border-bottom: 1px solid var(--border); }
@@ -353,3 +370,22 @@ html, body { overflow-x: clip; }
 .eq i { flex: 1 1 0; min-width: 3px; max-width: 18px; border-radius: 4px 4px 0 0; transform-origin: bottom;
   background: linear-gradient(to top, var(--p), color-mix(in srgb, var(--i) 60%, transparent)); animation: eqSobe ease-in-out infinite alternate; }
 @keyframes eqSobe { from { transform: scaleY(.12); } to { transform: scaleY(1); } }
+
+/* Botão de recolher o menu: flutua na borda externa do menu lateral */
+.menu-toggle { position: fixed; top: 1.35rem; z-index: 40; width: 2.2rem; height: 2.2rem; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--sh); transition: left .3s, background .2s; }
+.menu-toggle:hover { background: var(--surface-2); }
+
+/* Borda do menu lateral: linha de luz neon suave (ciclo de cores do logo), em vez de um traço duro */
+@media (min-width: 1024px) {
+  .menu-lateral { border-right-color: transparent !important; }
+  .menu-lateral::before { content: ""; position: absolute; top: 0; bottom: 0; right: 0; width: 34px; pointer-events: none;
+    color: #34d6a0; background: linear-gradient(to left, color-mix(in srgb, currentColor 16%, transparent), transparent);
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14%, #000 86%, transparent); mask-image: linear-gradient(to bottom, transparent, #000 14%, #000 86%, transparent);
+    animation: neonRespira 6s ease-in-out infinite; }
+  .menu-lateral::after { content: ""; position: absolute; top: 0; bottom: 0; right: 0; width: 2px; pointer-events: none;
+    color: #34d6a0; background: linear-gradient(to bottom, transparent, currentColor 16%, currentColor 84%, transparent);
+    box-shadow: -2px 0 10px currentColor, -6px 0 22px color-mix(in srgb, currentColor 55%, transparent);
+    animation: neonRespira 6s ease-in-out infinite; }
+}
+@keyframes neonRespira { 0%, 100% { opacity: .5; } 50% { opacity: .95; } }
+@media (prefers-reduced-motion: reduce) { .menu-lateral::before, .menu-lateral::after { animation: none; opacity: .7; } }

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import {
-  CRITERIOS_PRATICOS, NATUREZAS, REGRAS, VEICULOS, avaliarPratica,
+  CRITERIOS_PRATICOS, NATUREZAS, PROGRAMAS, REGRAS, VEICULOS, avaliarPratica,
   type AvaliacaoPratica, type Colaborador, type Evidencia, type NaturezaInfracao, type TipoVeiculo,
 } from "@ebc/shared";
 import BuscaColaborador from "../components/BuscaColaborador";
@@ -30,6 +30,7 @@ export default function InstrutorAvaliacao() {
   const sessao = instrutorSessao.get();
   const [colab, setColab] = useState<Colaborador>();
   const [tipo, setTipo] = useState<"primeira" | "reteste">("primeira");
+  const [programa, setPrograma] = useState<string>(PROGRAMAS[0]);
   const [veiculo, setVeiculo] = useState<TipoVeiculo>("carro");
   const [qtd, setQtd] = useState<Record<string, number>>({});
   const [descricao, setDescricao] = useState("");
@@ -80,7 +81,7 @@ export default function InstrutorAvaliacao() {
     setSalvando(true);
     try {
       setSalva(await apiInstrutor.criarAvaliacao({
-        colaboradorId: colab.id, tipo, veiculo, ocorrencias, descricao, evidencias: fotos.map((f) => f.id),
+        colaboradorId: colab.id, programa, tipo, veiculo, ocorrencias, descricao, evidencias: fotos.map((f) => f.id),
       }));
     } catch (e) {
       setErro((e as Error).message);
@@ -107,7 +108,7 @@ export default function InstrutorAvaliacao() {
     );
 
   return (
-    <section className="space-y-6 pb-28">
+    <section className="space-y-6 pb-40 md:pb-28">
       {/* Barra do instrutor */}
       <div className="au flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -143,7 +144,12 @@ export default function InstrutorAvaliacao() {
           <BuscaColaborador valor={colab} onChange={setColab} />
           {marcado("colab") && <p className="af text-xs font-semibold" style={{ color: "var(--d)" }}>{MSG.colab}</p>}
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="text-sm font-medium">Prova
+            <select value={programa} onChange={(e) => setPrograma(e.target.value)} className="inp mt-1.5">
+              {PROGRAMAS.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+          </label>
           <label className="text-sm font-medium">Avaliação
             <select value={tipo} onChange={(e) => setTipo(e.target.value as typeof tipo)} className="inp mt-1.5">
               <option value="primeira">1ª Avaliação</option>
@@ -248,8 +254,8 @@ export default function InstrutorAvaliacao() {
 
       {/* Barra fixa com resultado ao vivo */}
       <div className="dock">
-        <div className="mx-auto flex max-w-3xl items-center gap-3">
-          <div className="flex flex-1 items-center gap-3">
+        <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-x-3 gap-y-2.5">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1.5 md:flex-nowrap md:gap-3">
             <span key={String(resultado.apto)} className={`chip ap px-3.5 py-1.5 text-sm ${resultado.apto ? "chip-ok" : "chip-bad"}`}>
               {resultado.apto ? "APTO" : "INAPTO"}
             </span>
@@ -259,14 +265,14 @@ export default function InstrutorAvaliacao() {
             {/* Cada aviso é um botão: toque para ir direto ao campo que falta */}
             {faltas.map((c, idx) => (
               <button key={c} type="button" onClick={() => irPara(c)} title="Ir para o campo"
-                className={`chip chip-warn ${idx > 0 ? "hidden sm:inline-flex" : ""}`} style={{ border: 0, cursor: "pointer" }}>
+                className={`chip chip-warn whitespace-nowrap ${idx > 0 ? "hidden md:inline-flex" : ""}`} style={{ border: 0, cursor: "pointer" }}>
                 {c === "foto" && <Camera width={12} height={12} />}
                 falta {c === "colab" ? "o colaborador" : c === "descricao" ? "a descrição" : "a foto"}
-                {idx === 0 && faltas.length > 1 && <span className="sm:hidden"> (+{faltas.length - 1})</span>}
+                {idx === 0 && faltas.length > 1 && <span className="md:hidden"> (+{faltas.length - 1})</span>}
               </button>
             ))}
           </div>
-          <button onClick={salvar} disabled={salvando} className="btn btn-p">
+          <button onClick={salvar} disabled={salvando} className="btn btn-p w-full md:w-auto">
             {salvando ? <><span className="spinner" /> Salvando…</> : "Registrar"}
           </button>
         </div>

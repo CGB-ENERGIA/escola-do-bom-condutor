@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import {
-  CRITERIOS_PRATICOS, VEICULOS, avaliarPratica,
+  CRITERIOS_PRATICOS, PROGRAMAS, VEICULOS, avaliarPratica,
   type AvaliacaoPratica, type AvaliacaoPraticaDetalhada, type CriarAvaliacaoPraticaReq, type Evidencia, type LoginInstrutorReq,
 } from "@ebc/shared";
 import { exigirInstrutor, loginInstrutor } from "../auth";
@@ -24,6 +24,9 @@ export function praticaRoutes(repo: Repository) {
     if (!(b.veiculo in VEICULOS)) return c.json({ erro: "Tipo de veículo inválido" }, 400);
     if (b.tipo !== "primeira" && b.tipo !== "reteste") return c.json({ erro: "Tipo de avaliação inválido" }, 400);
 
+    const programa = b.programa === undefined ? PROGRAMAS[0] : (PROGRAMAS as readonly string[]).find((x) => x === b.programa);
+    if (!programa) return c.json({ erro: "Prova inválida" }, 400);
+
     const ids = new Set(CRITERIOS_PRATICOS.map((x) => x.id));
     const ocorrencias = (b.ocorrencias ?? []).filter(
       (o) => ids.has(o.criterioId) && Number.isInteger(o.quantidade) && o.quantidade > 0 && o.quantidade <= 20,
@@ -36,7 +39,7 @@ export function praticaRoutes(repo: Repository) {
     const avaliacao: AvaliacaoPratica = {
       id: crypto.randomUUID(),
       colaboradorId: colaborador.id,
-      programa: "Escola do Bom Condutor",
+      programa,
       tipo: b.tipo,
       veiculo: b.veiculo,
       base: colaborador.base,

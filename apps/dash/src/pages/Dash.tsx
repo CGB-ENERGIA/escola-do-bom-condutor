@@ -20,7 +20,7 @@ export default function Dash() {
   const { f, set, alternar, passa } = ctl;
 
   const todas: Linha[] = useMemo(() => (dados?.registros ?? []).map((r) => ({
-    ...r, ...derivar(r.finalizadaEm, r.gerencia, r.base, r.coordenador), ok: r.aprovado, colabId: r.colaboradorId, colabNome: r.nome,
+    ...r, ...derivar(r.finalizadaEm, r.gerencia, r.base, r.coordenador, r.situacaoColab), ok: r.aprovado, colabId: r.colaboradorId, colabNome: r.nome,
   })), [dados]);
 
   const linhas = todas.filter((l) => passa(l));

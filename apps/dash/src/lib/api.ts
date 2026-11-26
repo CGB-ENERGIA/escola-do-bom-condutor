@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
-  AusentesAcao, BaseColaboradoresRes, Colaborador, CruzamentoRes, DashboardPraticaRes, DashboardTeoricaRes, DetalheTeoricaRes, ImportacaoRes, LoginInstrutorRes,
+  AusentesAcao, BaseColaboradoresRes, Colaborador, CruzamentoRes, DashboardPraticaRes, DashboardTeoricaRes, DetalheTeoricaRes, ImportacaoRes, ImportacaoSinistrosRes, InsightsRes, LoginInstrutorRes, MapaCalorRes, PapelUsuario, Usuario, UsuariosRes,
 } from "@ebc/shared";
+
+/** Campos do formulário de usuário (a senha só é enviada quando preenchida). */
+export type UsuarioForm = { nome: string; usuario: string; papel: PapelUsuario; ativo: boolean; senha?: string };
 
 async function json<T>(r: Response): Promise<T> {
   const body = await r.json().catch(() => ({}));
@@ -11,7 +14,7 @@ async function json<T>(r: Response): Promise<T> {
 
 const TOKEN = "ebc:dash";
 export const sessao = {
-  get(): { token: string; nome: string } | null {
+  get(): { token: string; nome: string; papel?: PapelUsuario } | null {
     try { const r = sessionStorage.getItem(TOKEN); return r ? JSON.parse(r) : null; } catch { return null; }
   },
   set(v: LoginInstrutorRes) { try { sessionStorage.setItem(TOKEN, JSON.stringify(v)); } catch { /* ignora */ } },
@@ -45,6 +48,24 @@ export const api = {
   importarBase: (arquivo: File, aplicar: boolean, ausentes: AusentesAcao) =>
     fetch(`/api/dashboard/base/importar?aplicar=${aplicar ? 1 : 0}&ausentes=${ausentes}&nome=${encodeURIComponent(arquivo.name)}`,
       { method: "POST", headers: auth(), body: arquivo }).then(json<ImportacaoRes>),
+  /* ---- Insights: eficácia da Escola x sinistros ---- */
+  insights: (f: { base: string; gerencia: string; coordenador: string }) => {
+    const q = new URLSearchParams(Object.entries(f).filter(([, v]) => v));
+    return fetch(`/api/dashboard/insights${q.size ? `?${q}` : ""}`, { headers: auth(), cache: "no-store" }).then(json<InsightsRes>);
+  },
+  /* ---- Usuários: credenciais de acesso (administrador) ---- */
+  usuarios: () => fetch("/api/dashboard/usuarios", { headers: auth(), cache: "no-store" }).then(json<UsuariosRes>),
+  criarUsuario: (u: UsuarioForm) =>
+    fetch("/api/dashboard/usuarios", { method: "POST", headers: { ...auth(), "Content-Type": "application/json" }, body: JSON.stringify(u) }).then(json<Usuario>),
+  editarUsuario: (id: string, u: UsuarioForm) =>
+    fetch(`/api/dashboard/usuarios/${encodeURIComponent(id)}`, { method: "PUT", headers: { ...auth(), "Content-Type": "application/json" }, body: JSON.stringify(u) }).then(json<Usuario>),
+  excluirUsuario: (id: string) =>
+    fetch(`/api/dashboard/usuarios/${encodeURIComponent(id)}`, { method: "DELETE", headers: auth() }).then(json<{ ok: boolean }>),
+  /* ---- Mapa de calor: Escola x sinistros de trânsito ---- */
+  mapaCalor: () => fetch("/api/dashboard/mapa-calor", { headers: auth(), cache: "no-store" }).then(json<MapaCalorRes>),
+  importarSinistros: (arquivo: File, aplicar: boolean) =>
+    fetch(`/api/dashboard/sinistros/importar?aplicar=${aplicar ? 1 : 0}&nome=${encodeURIComponent(arquivo.name)}`,
+      { method: "POST", headers: auth(), body: arquivo }).then(json<ImportacaoSinistrosRes>),
   /* ---- Banco de dados das provas: editar / excluir (administrador) ---- */
   editarProva: (tipo: "teorica" | "pratica", id: string, corpo: object) =>
     fetch(`/api/dashboard/provas/${tipo}/${encodeURIComponent(id)}`, { method: "PUT", headers: { ...auth(), "Content-Type": "application/json" }, body: JSON.stringify(corpo) }).then(json<{ ok: boolean }>),

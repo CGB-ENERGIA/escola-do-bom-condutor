@@ -139,7 +139,7 @@ function Questoes({ dados }: { dados: DetalheTeoricaRes }) {
   const [ordem, setOrdem] = useState<"erros" | "pct">("erros");
 
   const todasAll: LT[] = useMemo(() => dados.registros.map((r) => ({
-    ...r, ...derivar(r.finalizadaEm, r.gerencia, r.base, r.coordenador), ok: r.aprovado, colabId: r.colaboradorId, colabNome: r.nome,
+    ...r, ...derivar(r.finalizadaEm, r.gerencia, r.base, r.coordenador, r.situacaoColab), ok: r.aprovado, colabId: r.colaboradorId, colabNome: r.nome,
   })), [dados]);
   const base = todasAll.filter((l) => (!categoria || l.categoria === categoria) && casa(l, busca));
   const linhas = base.filter((l) => passa(l));
@@ -242,7 +242,7 @@ function usePratica(dados: DashboardPraticaRes) {
   const [busca, setBusca] = useState("");
   const [programa, setPrograma] = useState(ESCOLA);
   const todasAll: LP[] = useMemo(() => dados.registros.map((r) => ({
-    ...r, ...derivar(r.realizadaEm, r.gerencia, r.base, r.coordenador), ok: r.apto, colabId: r.colaboradorId, colabNome: r.nome,
+    ...r, ...derivar(r.realizadaEm, r.gerencia, r.base, r.coordenador, r.situacaoColab), ok: r.apto, colabId: r.colaboradorId, colabNome: r.nome,
   })), [dados]);
   const base = todasAll.filter((l) => (!programa || l.programa === programa) && (!tipo || l.tipo === tipo) && (!veiculo || l.veiculo === veiculo) && casa(l, busca));
   const campos = (
@@ -251,6 +251,7 @@ function usePratica(dados: DashboardPraticaRes) {
         <select value={programa} onChange={(e) => setPrograma(e.target.value)} className={`${sel} mt-1`}>
           <option value={ESCOLA}>{ESCOLA}</option>
           <option value={OLHO}>{OLHO}</option>
+          <option value="Checagem in loco">Checagem in loco</option>
           <option value="">Todos</option>
         </select>
       </label>
@@ -431,7 +432,7 @@ function Inaptos({ dados }: { dados: DashboardPraticaRes }) {
                           <td style={{ minWidth: "13rem" }}>
                             <button type="button" onClick={() => alternar("colaborador", l.colabId)} title="Filtrar por este colaborador"
                               className="link text-left" style={{ color: "var(--fg)" }}>{l.nome}</button>
-                            <p className="faint text-[0.7rem]">{[l.matricula && `Mat. ${l.matricula}`, l.tipo === "reteste" ? "Reteste" : "1ª avaliação", l.programa === OLHO && "De Olho na Condução"].filter(Boolean).join(" · ")}</p>
+                            <p className="faint text-[0.7rem]">{[l.matricula && `Mat. ${l.matricula}`, l.tipo === "reteste" ? "Reteste" : "1ª avaliação", l.programa !== ESCOLA && l.programa].filter(Boolean).join(" · ")}</p>
                           </td>
                           <td className="whitespace-nowrap font-semibold">{l.baseK}</td>
                           <td className="whitespace-nowrap">{l.gerencia ?? "—"}</td>
@@ -479,7 +480,7 @@ const SITU: Record<Situ, { rot: string; desc: string; cor: string; ordem: number
   "falta-pratica": { rot: "Teórica feita, prática pendente", desc: "Fez a teórica e ainda não fez a prática da Escola", cor: "var(--o)", ordem: 0 },
   "falta-teorica": { rot: "Prática feita, teórica pendente", desc: "Fez a prática da Escola e ainda não fez a teórica", cor: "var(--w)", ordem: 1 },
   completo: { rot: "Completos", desc: "Fez a teórica e a prática da Escola", cor: "var(--p)", ordem: 2 },
-  "so-olho": { rot: "Só De Olho na Condução", desc: "Fez só a prática do De Olho na Condução (não exige teórica)", cor: "var(--i)", ordem: 3 },
+  "so-olho": { rot: "Só De Olho / Checagem in loco", desc: "Fez só a prática do De Olho na Condução ou a checagem in loco (não exigem teórica)", cor: "var(--i)", ordem: 3 },
 };
 const SITUS = Object.keys(SITU) as Situ[];
 const dataBr = (d: string | null) => (d ? new Date(d).toLocaleDateString("pt-BR") : "sem data");
@@ -504,8 +505,8 @@ function Cruzamento({ dados }: { dados: CruzamentoRes }) {
 
   const todasAll: LC[] = useMemo(() => dados.registros.map((r) => {
     const situ: Situ = r.teorica && r.praticaEscola ? "completo" : r.teorica ? "falta-pratica" : r.praticaEscola ? "falta-teorica" : "so-olho";
-    const ultima = [r.teorica?.ultima, r.praticaEscola?.ultima, r.praticaOlho?.ultima].filter((x): x is string => !!x).sort().pop() ?? null;
-    return { ...r, ...derivar(ultima, r.gerencia, r.base, r.coordenador), ok: situ === "completo", colabId: r.colaboradorId, colabNome: r.nome, situ };
+    const ultima = [r.teorica?.ultima, r.praticaEscola?.ultima, r.praticaOlho?.ultima, r.praticaChecagem?.ultima].filter((x): x is string => !!x).sort().pop() ?? null;
+    return { ...r, ...derivar(ultima, r.gerencia, r.base, r.coordenador, r.situacaoColab), ok: situ === "completo", colabId: r.colaboradorId, colabNome: r.nome, situ };
   }), [dados]);
 
   const base = todasAll.filter((l) => casa(l, busca));
@@ -516,11 +517,12 @@ function Cruzamento({ dados }: { dados: CruzamentoRes }) {
   const semTeorica = todasAll.length > 0 && todasAll.every((l) => !l.teorica);
 
   const exportar = () => baixarCsv("teorica-x-pratica",
-    ["Colaborador", "Matrícula", "Base", "Gerência", "Coordenador", "Situação", "Teórica", "Data teórica", "Prática (Escola)", "Data prática", "Prática (De Olho na Condução)", "Data De Olho"],
+    ["Colaborador", "Matrícula", "Base", "Gerência", "Coordenador", "Situação", "Teórica", "Data teórica", "Prática (Escola)", "Data prática", "Prática (De Olho na Condução)", "Data De Olho", "Checagem in loco", "Data checagem"],
     linhas.map((l) => [l.nome, l.matricula, l.baseK, l.gerencia, l.coordenador, SITU[l.situ].rot,
       l.teorica ? (l.teorica.ok ? "Aprovado" : "Reprovado") : "Não fez", l.teorica ? dataBr(l.teorica.ultima) : "",
       l.praticaEscola ? (l.praticaEscola.ok ? "Apto" : "Inapto") : "Não fez", l.praticaEscola ? dataBr(l.praticaEscola.ultima) : "",
-      l.praticaOlho ? (l.praticaOlho.ok ? "Apto" : "Inapto") : "Não fez", l.praticaOlho ? dataBr(l.praticaOlho.ultima) : ""]));
+      l.praticaOlho ? (l.praticaOlho.ok ? "Apto" : "Inapto") : "Não fez", l.praticaOlho ? dataBr(l.praticaOlho.ultima) : "",
+      l.praticaChecagem ? (l.praticaChecagem.ok ? "Apto" : "Inapto") : "Não fez", l.praticaChecagem ? dataBr(l.praticaChecagem.ultima) : ""]));
 
   return (
     <>
@@ -536,7 +538,7 @@ function Cruzamento({ dados }: { dados: CruzamentoRes }) {
 
       <p className="muted text-xs">
         <strong style={{ color: "var(--fg)" }}>Teórica:</strong> só para quem participa da Escola do Bom Condutor. {" "}
-        <strong style={{ color: "var(--fg)" }}>Prática:</strong> vale para a Escola do Bom Condutor e para o De Olho na Condução.
+        <strong style={{ color: "var(--fg)" }}>Prática:</strong> vale para a Escola do Bom Condutor, o De Olho na Condução e a Checagem in loco.
         Período = data da última avaliação do colaborador.
       </p>
 
@@ -579,7 +581,7 @@ function Cruzamento({ dados }: { dados: CruzamentoRes }) {
                 <table className="tabela">
                   <thead>
                     <tr>
-                      <th>Colaborador</th><th>Base</th><th>Gerência</th><th>Coordenador</th><th>Teórica</th><th>Prática (Escola)</th><th>Prática (De Olho)</th><th>Situação</th>
+                      <th>Colaborador</th><th>Base</th><th>Gerência</th><th>Coordenador</th><th>Teórica</th><th>Prática (Escola)</th><th>Prática (De Olho)</th><th>Checagem in loco</th><th>Situação</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -596,6 +598,7 @@ function Cruzamento({ dados }: { dados: CruzamentoRes }) {
                         <td><Etapa r={l.teorica} pos="Aprovado" neg="Reprovado" /></td>
                         <td><Etapa r={l.praticaEscola} pos="Apto" neg="Inapto" /></td>
                         <td><Etapa r={l.praticaOlho} pos="Apto" neg="Inapto" /></td>
+                        <td><Etapa r={l.praticaChecagem} pos="Apto" neg="Inapto" /></td>
                         <td><span className="chip !py-0.5" style={{ background: "var(--surface-3)", color: SITU[l.situ].cor }}>{SITU[l.situ].rot}</span></td>
                       </tr>
                     ))}

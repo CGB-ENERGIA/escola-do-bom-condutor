@@ -11,3 +11,8 @@ apps/api/api/index.js
 .vercel
 .env*
 /server-dist
+# planilhas de dados (colaboradores, acessos e senhas) nunca vão para o repositório
+*.xlsx
+*.xls
+*.csv
+*.pptx

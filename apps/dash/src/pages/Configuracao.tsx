@@ -105,7 +105,7 @@ export default function Configuracao() {
     <section className="space-y-5">
       <div className="au flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Configuração <span style={{ color: "var(--p)" }}>· colaboradores</span></h1>
+          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Colaboradores <span style={{ color: "var(--p)" }}>· base de dados</span></h1>
           <p className="muted mt-1 text-sm">Base de colaboradores usada na prova, na ficha do instrutor e nos relatórios.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

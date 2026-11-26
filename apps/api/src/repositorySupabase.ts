@@ -1,5 +1,5 @@
-import type { AvaliacaoPratica, Categoria, Colaborador, Evidencia, Tentativa } from "@ebc/shared";
-import { MemoryRepository, buscarEm, type Repository } from "./repository";
+import type { AvaliacaoPratica, Categoria, Colaborador, Evidencia, Sinistro, Tentativa } from "@ebc/shared";
+import { MemoryRepository, buscarEm, type Repository, type UsuarioReg } from "./repository";
 import { avaliacoesPraticasHistorico, colaboradores } from "./seed";
 
 const PAGINA = 1000; // limite padrão de linhas por resposta do Supabase
@@ -123,6 +123,24 @@ export class SupabaseRepository implements Repository {
     await this.iniciar();
     return (await this.ler<{ dados: AvaliacaoPratica }>("avaliacoes_praticas", "dados")).map((r) => r.dados)
       .sort((a, b) => (b.realizadaEm ?? "").localeCompare(a.realizadaEm ?? ""));
+  }
+
+  async listarUsuarios() {
+    return (await this.ler<{ dados: UsuarioReg }>("usuarios", "dados")).map((r) => r.dados);
+  }
+  async salvarUsuario(u: UsuarioReg) { await this.gravar("usuarios", [{ id: u.id, dados: u }]); }
+  excluirUsuario(id: string) { return this.apagar("usuarios", id); }
+
+  async listarSinistros() {
+    return (await this.ler<{ dados: Sinistro }>("sinistros", "dados")).map((r) => r.dados);
+  }
+  async substituirSinistros(lista: Sinistro[]) {
+    const antes = await this.ler<{ id: string }>("sinistros", "id");
+    for (let i = 0; i < lista.length; i += 200) await this.gravar("sinistros", lista.slice(i, i + 200).map((s) => ({ id: s.id, dados: s })));
+    const nova = new Set(lista.map((s) => s.id));
+    const sobrando = antes.map((x) => x.id).filter((id) => !nova.has(id));
+    for (let i = 0; i < sobrando.length; i += 50)
+      await this.req(`sinistros?id=in.(${sobrando.slice(i, i + 50).map((id) => `"${id}"`).join(",")})`, { method: "DELETE", prefer: "return=minimal" });
   }
 
   async salvarEvidencia(meta: Evidencia, imagem: Uint8Array) {

@@ -12,7 +12,7 @@ import { Modal } from "./Configuracao";
 const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 const POR_PAGINA = 50;
 const sel = "inp !py-2.5 !text-sm";
-const PROGRAMAS = ["Escola do Bom Condutor", "De Olho na Condução"];
+const PROGRAMAS = ["Escola do Bom Condutor", "De Olho na Condução", "Checagem in loco"];
 
 type Aba = "teorica" | "pratica";
 type Acao = { t: "editar-t"; r: RegistroTeorico } | { t: "editar-p"; r: RegistroPratico } | { t: "excluir"; aba: Aba; id: string; nome: string; data: string | null } | null;
@@ -142,7 +142,7 @@ export default function BancoDados() {
               <div className="tabela-wrap">
                 {aba === "teorica" ? (
                   <table className="tabela">
-                    <thead><tr><th>Data</th><th>Colaborador</th><th>Base</th><th>Categoria</th><th>Pontos</th><th>Resultado</th><th style={{ textAlign: "right" }}>Ações</th></tr></thead>
+                    <thead><tr><th>Data</th><th>Colaborador</th><th>Base</th><th>Categoria</th><th>Pontos</th><th>Resultado</th><th>Selfie</th><th style={{ textAlign: "right" }}>Ações</th></tr></thead>
                     <tbody>
                       {tFiltradas.slice(ini, ini + POR_PAGINA).map((r) => (
                         <tr key={r.id}>
@@ -152,6 +152,9 @@ export default function BancoDados() {
                           <td className="whitespace-nowrap">{CATEGORIAS[r.categoria]}</td>
                           <td className="whitespace-nowrap" style={{ fontVariantNumeric: "tabular-nums" }}>{r.pontos}/{r.pontosMaximos}</td>
                           <td><span className={`chip ${r.aprovado ? "chip-ok" : "chip-bad"} !py-0.5`}>{r.aprovado ? "Aprovado" : "Reprovado"}</span></td>
+                          <td className="whitespace-nowrap">
+                            {r.selfieUrl ? <a className="link text-xs" href={r.selfieUrl} target="_blank" rel="noreferrer" title={r.selfieEm ? `Tirada em ${fmt(r.selfieEm)}` : undefined}>Ver selfie</a> : <span className="faint text-xs">Sem selfie</span>}
+                          </td>
                           <td className="whitespace-nowrap" style={{ textAlign: "right" }}>
                             <button className="link text-xs" onClick={() => setAcao({ t: "editar-t", r })}>Editar</button>
                             <button className="link ml-3 text-xs" style={{ color: "var(--d)" }} onClick={() => setAcao({ t: "excluir", aba: "teorica", id: r.id, nome: r.nome, data: r.finalizadaEm })}>Excluir</button>
