@@ -1,25 +1,33 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { Camera } from "../components/Icones";
 import { Modal } from "../pages/Configuracao";
-import { agrupar, chaveMes, rotuloMes, type Filtravel, type Filtros, MESES_LONGO } from "./filtros";
+import { agrupar, chaveMes, media, rotuloMes, type Filtravel, type Filtros, MESES_LONGO } from "./filtros";
 
-/* ── Fotografia: resumo do relatório em imagem 16:9 (1920×1080), pronta para colar no PowerPoint ───────── */
+/* ── Fotografia: o relatório em slides 16:9 (1920×1080), para baixar como PowerPoint ou imagem ───────── */
 
 const L = 1920, A = 1080;
-const COR = { fundo: "#0a1411", painel: "#101d19", borda: "#1d3029", texto: "#f1f7f4", suave: "#9db3ab", verde: "#34d6a0", vermelho: "#ff6b7a", azul: "#4da3ff", ambar: "#f5b942" };
+const COR = { painel: "#101d19", borda: "#1d3029", texto: "#f1f7f4", suave: "#9db3ab", verde: "#34d6a0", vermelho: "#ff6b7a", azul: "#4da3ff", ambar: "#f5b942" };
 const FONTE = 'system-ui, "Segoe UI", Roboto, Arial, sans-serif';
 
-export type FotoKpi = { rot: string; val: string; cor: "verde" | "vermelho" | "azul" | "ambar" | "suave" };
+type Cor = "verde" | "vermelho" | "azul" | "ambar" | "suave";
+type Valor = { rotulo: string; valor: number };
+type Dupla = { rotulo: string; a: number; b: number };
+export type FotoKpi = { rot: string; val: string; cor: Cor };
+export type FotoPainel =
+  | { titulo: string; tipo: "barras"; itens: Valor[] }
+  | { titulo: string; tipo: "duplas"; itens: Dupla[] }
+  | { titulo: string; tipo: "lista"; itens: Valor[]; cor?: Cor; max?: number }
+  | { titulo: string; tipo: "rosca"; pct: number; legenda: { rotulo: string; valor: number; cor: Cor }[] };
 export type FotoDados = {
   titulo: string; destaque: string; filtros: string; kpis: FotoKpi[];
-  mes: { rotulo: string; valor: number }[];
-  base: { rotulo: string; a: number; b: number }[];
-  gerencia: { rotulo: string; a: number; b: number }[];
+  /** Um item por slide; cada slide tem até 6 gráficos (3 colunas × 2 linhas). */
+  paginas: FotoPainel[][];
   /** Nome do arquivo sem extensão. */
   arquivo: string;
 };
 
-const num = (n: number) => n.toLocaleString("pt-BR");
+const num = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
 
 function retangulo(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();
@@ -30,49 +38,90 @@ function texto(ctx: CanvasRenderingContext2D, t: string, x: number, y: number, t
   ctx.font = `${peso} ${tam}px ${FONTE}`; ctx.fillStyle = cor; ctx.textAlign = alinhar; ctx.textBaseline = "alphabetic";
   if (max) ctx.fillText(t, x, y, max); else ctx.fillText(t, x, y);
 }
+/** Corta o texto com reticências para caber na largura. */
+function caber(ctx: CanvasRenderingContext2D, t: string, tam: number, peso: number, max: number) {
+  ctx.font = `${peso} ${tam}px ${FONTE}`;
+  if (ctx.measureText(t).width <= max) return t;
+  let s = t;
+  while (s.length > 1 && ctx.measureText(`${s}…`).width > max) s = s.slice(0, -1);
+  return `${s.trimEnd()}…`;
+}
+const vazio = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) => texto(ctx, "Sem dados", x + w / 2, y + h / 2, 24, COR.suave, 600, "center");
 
 function painel(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, titulo: string) {
-  ctx.fillStyle = COR.painel; retangulo(ctx, x, y, w, h, 22); ctx.fill();
-  ctx.strokeStyle = COR.borda; ctx.lineWidth = 2; retangulo(ctx, x, y, w, h, 22); ctx.stroke();
-  texto(ctx, titulo, x + w / 2, y + 54, 30, COR.verde, 800, "center", w - 40);
+  ctx.fillStyle = COR.painel; retangulo(ctx, x, y, w, h, 18); ctx.fill();
+  ctx.strokeStyle = COR.borda; ctx.lineWidth = 2; retangulo(ctx, x, y, w, h, 18); ctx.stroke();
+  texto(ctx, titulo, x + w / 2, y + 38, 24, COR.verde, 800, "center", w - 32);
 }
 
-/** Barras simples (uma série). */
-function barras(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, itens: { rotulo: string; valor: number }[]) {
-  if (!itens.length) { texto(ctx, "Sem dados", x + w / 2, y + h / 2, 28, COR.suave, 600, "center"); return; }
-  const topo = y + 40, base = y + h - 46, alturaMax = base - topo;
-  const max = Math.max(...itens.map((i) => i.valor), 1), slot = w / itens.length, bw = Math.min(84, slot * 0.62);
+/** Barras verticais (uma série). */
+function barras(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, itens: Valor[]) {
+  if (!itens.length) return vazio(ctx, x, y, w, h);
+  const topo = y + 28, base = y + h - 28, alturaMax = base - topo;
+  const max = Math.max(...itens.map((i) => i.valor), 1), slot = w / itens.length, bw = Math.min(74, slot * 0.62);
   itens.forEach((it, i) => {
     const cx = x + slot * i + slot / 2, bh = Math.max(4, (it.valor / max) * alturaMax);
-    ctx.fillStyle = COR.verde; retangulo(ctx, cx - bw / 2, base - bh, bw, bh, Math.min(10, bw / 4)); ctx.fill();
-    texto(ctx, num(it.valor), cx, base - bh - 12, 28, COR.texto, 800, "center");
-    texto(ctx, it.rotulo, cx, base + 34, slot < 100 ? 20 : 25, COR.suave, 600, "center", slot - 2);
+    ctx.fillStyle = COR.verde; retangulo(ctx, cx - bw / 2, base - bh, bw, bh, Math.min(8, bw / 4, bh / 2)); ctx.fill();
+    texto(ctx, num(it.valor), cx, base - bh - 8, slot < 60 ? 18 : 22, COR.texto, 800, "center");
+    texto(ctx, it.rotulo, cx, base + 24, slot < 90 ? 16 : 20, COR.suave, 600, "center", slot - 3);
   });
 }
 
 /** Barras duplas (aptos x inaptos). */
-function barrasDuplas(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, itens: { rotulo: string; a: number; b: number }[]) {
-  if (!itens.length) { texto(ctx, "Sem dados", x + w / 2, y + h / 2, 28, COR.suave, 600, "center"); return; }
-  const topo = y + 40, base = y + h - 88, alturaMax = base - topo;
-  const max = Math.max(...itens.flatMap((i) => [i.a, i.b]), 1), slot = w / itens.length, bw = Math.min(40, slot * 0.36);
+function barrasDuplas(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, itens: Dupla[]) {
+  if (!itens.length) return vazio(ctx, x, y, w, h);
+  const topo = y + 28, base = y + h - 54, alturaMax = base - topo;
+  const max = Math.max(...itens.flatMap((i) => [i.a, i.b]), 1), slot = w / itens.length, bw = Math.min(34, slot * 0.36);
+  const tam = itens.length > 6 ? 17 : 21;
   itens.forEach((it, i) => {
     const cx = x + slot * i + slot / 2;
     ([[it.a, COR.verde, -bw / 2 - 2], [it.b, COR.vermelho, bw / 2 + 2]] as const).forEach(([v, cor, dx]) => {
       const bh = v ? Math.max(4, (v / max) * alturaMax) : 3;
-      ctx.fillStyle = v ? cor : COR.borda; retangulo(ctx, cx + dx - bw / 2, base - bh, bw, bh, Math.min(8, bw / 4)); ctx.fill();
-      texto(ctx, num(v), cx + dx, base - bh - 10, itens.length > 6 ? 22 : 25, COR.texto, 800, "center");
+      ctx.fillStyle = v ? cor : COR.borda; retangulo(ctx, cx + dx - bw / 2, base - bh, bw, bh, Math.min(6, bw / 4, bh / 2)); ctx.fill();
+      texto(ctx, num(v), cx + dx, base - bh - 7, tam, COR.texto, 800, "center");
     });
-    texto(ctx, it.rotulo, cx, base + 32, itens.length > 6 ? 21 : 24, COR.suave, 600, "center", slot - 4);
+    texto(ctx, it.rotulo, cx, base + 24, itens.length > 6 ? 16 : 20, COR.suave, 600, "center", slot - 4);
   });
-  // legenda
-  const ly = y + h - 14, cx = x + w / 2;
-  ctx.fillStyle = COR.verde; ctx.beginPath(); ctx.arc(cx - 95, ly - 8, 8, 0, 7); ctx.fill();
-  texto(ctx, "Aptos", cx - 80, ly, 24, COR.suave, 600);
-  ctx.fillStyle = COR.vermelho; ctx.beginPath(); ctx.arc(cx + 30, ly - 8, 8, 0, 7); ctx.fill();
-  texto(ctx, "Inaptos", cx + 45, ly, 24, COR.suave, 600);
+  const ly = y + h - 4, cx = x + w / 2;
+  ctx.fillStyle = COR.verde; ctx.beginPath(); ctx.arc(cx - 80, ly - 6, 6, 0, 7); ctx.fill();
+  texto(ctx, "Aptos", cx - 68, ly, 18, COR.suave, 600);
+  ctx.fillStyle = COR.vermelho; ctx.beginPath(); ctx.arc(cx + 20, ly - 6, 6, 0, 7); ctx.fill();
+  texto(ctx, "Inaptos", cx + 32, ly, 18, COR.suave, 600);
 }
 
-export function desenharFotografia(d: FotoDados): HTMLCanvasElement {
+/** Barras horizontais com nome: mostra o que couber e informa quantos ficaram de fora. */
+function lista(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, itens: Valor[], cor: Cor = "verde", maximo?: number) {
+  if (!itens.length) return vazio(ctx, x, y, w, h);
+  const cabem = Math.floor(h / 28);
+  const corta = itens.length > cabem;
+  const vis = corta ? itens.slice(0, cabem - 1) : itens;
+  const passo = Math.min(40, h / (vis.length + (corta ? 1 : 0)));
+  const max = maximo ?? Math.max(...itens.map((i) => i.valor), 1);
+  const wNome = Math.min(w * 0.68, 460), wVal = 54, wBarra = w - wNome - wVal - 12;
+  vis.forEach((it, i) => {
+    const cy = y + passo * i + passo / 2;
+    texto(ctx, caber(ctx, it.rotulo, 17, 600, wNome - 10), x, cy + 6, 17, COR.texto, 600);
+    ctx.fillStyle = COR.borda; retangulo(ctx, x + wNome, cy - 6, wBarra, 12, 6); ctx.fill();
+    ctx.fillStyle = COR[cor]; retangulo(ctx, x + wNome, cy - 6, Math.max(12, (Math.min(it.valor, max) / max) * wBarra), 12, 6); ctx.fill();
+    texto(ctx, num(it.valor), x + w, cy + 6, 18, COR.texto, 800, "right");
+  });
+  if (corta) texto(ctx, `+ ${itens.length - vis.length} que não couberam no slide`, x, y + passo * vis.length + passo / 2 + 6, 16, COR.suave, 600);
+}
+
+function rosca(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, pct: number, legenda: { rotulo: string; valor: number; cor: Cor }[]) {
+  const r = Math.min(h / 2 - 18, 100), cx = x + w / 2 - 110, cy = y + h / 2;
+  ctx.lineWidth = r * 0.28;
+  ctx.strokeStyle = COR.verde; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+  if (pct > 0) { ctx.strokeStyle = COR.vermelho; ctx.beginPath(); ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * Math.min(100, pct)) / 100); ctx.stroke(); }
+  texto(ctx, `${num(pct)}%`, cx, cy + 12, 36, COR.texto, 800, "center");
+  legenda.forEach((l, i) => {
+    const ly = cy - 14 + i * 44;
+    ctx.fillStyle = COR[l.cor]; ctx.beginPath(); ctx.arc(cx + r + 55, ly - 7, 9, 0, 7); ctx.fill();
+    texto(ctx, `${l.rotulo}: ${num(l.valor)}`, cx + r + 74, ly, 24, COR.texto, 700);
+  });
+}
+
+export function desenharSlide(d: FotoDados, pagina: number): HTMLCanvasElement {
   const cv = document.createElement("canvas"); cv.width = L; cv.height = A;
   const ctx = cv.getContext("2d")!;
   const g = ctx.createLinearGradient(0, 0, L, A); g.addColorStop(0, "#0c1a15"); g.addColorStop(1, "#08100d");
@@ -80,52 +129,112 @@ export function desenharFotografia(d: FotoDados): HTMLCanvasElement {
   ctx.fillStyle = "rgba(52,214,160,.07)"; ctx.beginPath(); ctx.arc(L - 120, 40, 380, 0, 7); ctx.fill();
 
   // cabeçalho
-  ctx.font = `800 58px ${FONTE}`;
+  ctx.font = `800 54px ${FONTE}`;
   const wTit = ctx.measureText(`${d.titulo} `).width;
-  texto(ctx, `${d.titulo} `, 60, 90, 58, COR.texto, 800);
-  texto(ctx, d.destaque, 60 + wTit, 90, 58, COR.verde, 800);
-  texto(ctx, d.filtros, 60, 136, 27, COR.suave, 500, "left", 1250);
+  texto(ctx, `${d.titulo} `, 48, 76, 54, COR.texto, 800);
+  texto(ctx, d.destaque, 48 + wTit, 76, 54, COR.verde, 800);
+  texto(ctx, d.filtros, 48, 118, 24, COR.suave, 500, "left", 1250);
   const agora = new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).replace(", ", " às ");
-  texto(ctx, "Escola do Bom Condutor", L - 60, 82, 30, COR.texto, 800, "right");
-  texto(ctx, `Posição em ${agora}`, L - 60, 124, 25, COR.suave, 500, "right");
+  texto(ctx, "Escola do Bom Condutor", L - 48, 70, 28, COR.texto, 800, "right");
+  texto(ctx, `Posição em ${agora}`, L - 48, 108, 22, COR.suave, 500, "right");
 
   // indicadores
-  const kw = (L - 120 - 3 * 24) / 4, ky = 168, kh = 150;
+  const q = Math.min(4, Math.max(1, d.kpis.length)), kw = (L - 96 - (q - 1) * 20) / q, ky = 142, kh = 116;
   d.kpis.slice(0, 4).forEach((k, i) => {
-    const x = 60 + i * (kw + 24), cor = COR[k.cor];
-    ctx.fillStyle = COR.painel; retangulo(ctx, x, ky, kw, kh, 22); ctx.fill();
-    ctx.strokeStyle = COR.borda; ctx.lineWidth = 2; retangulo(ctx, x, ky, kw, kh, 22); ctx.stroke();
-    ctx.fillStyle = cor; retangulo(ctx, x, ky + 18, 8, kh - 36, 4); ctx.fill();
-    texto(ctx, k.rot, x + 36, ky + 52, 28, COR.suave, 700, "left", kw - 60);
-    texto(ctx, k.val, x + 36, ky + 124, 74, COR.texto, 800, "left", kw - 60);
+    const x = 48 + i * (kw + 20);
+    ctx.fillStyle = COR.painel; retangulo(ctx, x, ky, kw, kh, 18); ctx.fill();
+    ctx.strokeStyle = COR.borda; ctx.lineWidth = 2; retangulo(ctx, x, ky, kw, kh, 18); ctx.stroke();
+    ctx.fillStyle = COR[k.cor]; retangulo(ctx, x, ky + 14, 7, kh - 28, 3); ctx.fill();
+    texto(ctx, k.rot, x + 30, ky + 40, 24, COR.suave, 700, "left", kw - 50);
+    texto(ctx, k.val, x + 30, ky + 98, 56, COR.texto, 800, "left", kw - 50);
   });
 
-  // gráficos
-  const py = 346, ph = 640, pw = (L - 120 - 2 * 24) / 3;
-  const paineis: [string, (x: number, y: number, w: number, h: number) => void][] = [
-    ["Avaliações por mês", (x, y, w, h) => barras(ctx, x, y, w, h, d.mes)],
-    ["Aptos vs Inaptos por Base", (x, y, w, h) => barrasDuplas(ctx, x, y, w, h, d.base)],
-    ["Aptos vs Inaptos por Gerência", (x, y, w, h) => barrasDuplas(ctx, x, y, w, h, d.gerencia)],
-  ];
-  paineis.forEach(([t, desenhar], i) => {
-    const x = 60 + i * (pw + 24);
-    painel(ctx, x, py, pw, ph, t);
-    desenhar(x + 28, py + 84, pw - 56, ph - 100);
+  // grade de gráficos: 3 colunas; se a última linha ficar incompleta, o último ocupa o espaço que sobra
+  const paineis = (d.paginas[pagina] ?? []).slice(0, 6);
+  const linhas = Math.max(1, Math.ceil(paineis.length / 3));
+  const gy = 278, gh = 748, ph = (gh - (linhas - 1) * 20) / linhas, pw = (L - 96 - 2 * 20) / 3;
+  paineis.forEach((p, i) => {
+    const col = i % 3, x = 48 + col * (pw + 20), y = gy + Math.floor(i / 3) * (ph + 20);
+    const span = i === paineis.length - 1 ? 3 - col : 1;
+    const w = pw * span + 20 * (span - 1);
+    painel(ctx, x, y, w, ph, p.titulo);
+    const cx = x + 22, cy = y + 56, cw = w - 44, ch = ph - 72;
+    if (p.tipo === "barras") barras(ctx, cx, cy, cw, ch, p.itens);
+    else if (p.tipo === "duplas") barrasDuplas(ctx, cx, cy, cw, ch, p.itens);
+    else if (p.tipo === "lista") lista(ctx, cx, cy, cw, ch, p.itens, p.cor, p.max);
+    else rosca(ctx, cx, cy, cw, ch, p.pct, p.legenda);
   });
 
-  texto(ctx, "Escola do Bom Condutor · Relatórios", 60, 1038, 24, COR.suave, 500);
-  texto(ctx, "Gerado pelo painel de Relatórios", L - 60, 1038, 24, COR.suave, 500, "right");
+  texto(ctx, "Escola do Bom Condutor · Relatórios", 48, 1060, 20, COR.suave, 500);
+  if (d.paginas.length > 1) texto(ctx, `${pagina + 1} de ${d.paginas.length}`, L - 48, 1060, 20, COR.suave, 600, "right");
   return cv;
 }
 
-/** Resume as linhas já filtradas na tela nos três gráficos da fotografia. */
-export function resumirLinhas<T extends Filtravel>(linhas: T[]) {
-  const mes = agrupar(linhas.filter((l) => l.ano), (l) => chaveMes(l.ano, l.mes)).sort(([a], [b]) => a.localeCompare(b)).slice(-12)
-    .map(([k, v]) => ({ rotulo: rotuloMes(k), valor: v.length }));
-  const duplas = (campo: "baseK" | "gerenciaK") => agrupar(linhas, (l) => l[campo])
-    .map(([k, v]) => ({ rotulo: k, a: v.filter((l) => l.ok).length, b: v.filter((l) => !l.ok).length }))
-    .sort((x, y) => y.a + y.b - (x.a + x.b)).slice(0, 8);
-  return { mes, base: duplas("baseK"), gerencia: duplas("gerenciaK") };
+/* ── montagem dos gráficos de cada relatório (linhas já filtradas na tela) ── */
+
+type Campo = "baseK" | "gerenciaK" | "coordK" | "colabNome";
+const porMes = <T extends Filtravel>(linhas: T[], fator = 1): Valor[] => agrupar(linhas.filter((l) => l.ano), (l) => chaveMes(l.ano, l.mes))
+  .sort(([a], [b]) => a.localeCompare(b)).slice(-12).map(([k, v]) => ({ rotulo: rotuloMes(k), valor: v.length * fator }));
+const contar = <T extends Filtravel>(linhas: T[], campo: Campo): Valor[] => agrupar(linhas, (l) => l[campo])
+  .map(([k, v]) => ({ rotulo: k, valor: v.length })).sort((a, b) => b.valor - a.valor || a.rotulo.localeCompare(b.rotulo));
+const duplas = <T extends Filtravel>(linhas: T[], campo: Campo): Dupla[] => agrupar(linhas, (l) => l[campo])
+  .map(([k, v]) => ({ rotulo: k, a: v.filter((l) => l.ok).length, b: v.filter((l) => !l.ok).length }))
+  .sort((x, y) => y.a + y.b - (x.a + x.b)).slice(0, 10);
+const medias = <T extends Filtravel & { pontos: number }>(linhas: T[], campo: Campo): Valor[] => agrupar(linhas, (l) => l[campo])
+  .map(([k, v]) => ({ rotulo: k, valor: Math.round(media(v.map((l) => l.pontos)) * 10) / 10 })).sort((a, b) => b.valor - a.valor || a.rotulo.localeCompare(b.rotulo));
+const roscaInaptos = <T extends Filtravel>(linhas: T[]): FotoPainel => {
+  const inaptos = linhas.filter((l) => !l.ok).length;
+  return { titulo: "% de Inaptos", tipo: "rosca", pct: linhas.length ? Math.round((inaptos / linhas.length) * 1000) / 10 : 0,
+    legenda: [{ rotulo: "Inaptos", valor: inaptos, cor: "vermelho" }, { rotulo: "Aptos", valor: linhas.length - inaptos, cor: "verde" }] };
+};
+
+/** Painel principal: um slide com todos os recortes de participação. */
+export function resumirParticipacao<T extends Filtravel>(linhas: T[], horas: number): { paginas: FotoPainel[][] } {
+  return { paginas: [[
+    { titulo: "Participantes por Mês", tipo: "barras", itens: porMes(linhas) },
+    { titulo: "Participantes por Base", tipo: "barras", itens: contar(linhas, "baseK").slice(0, 8) },
+    { titulo: "Participantes por Gerência", tipo: "barras", itens: contar(linhas, "gerenciaK").slice(0, 8) },
+    { titulo: "Horas por Mês", tipo: "barras", itens: porMes(linhas, horas) },
+    { titulo: "Participantes por Coordenador", tipo: "lista", itens: contar(linhas, "coordK") },
+    { titulo: "Participação na Escola", tipo: "lista", itens: contar(linhas, "colabNome"), cor: "vermelho" },
+  ]] };
+}
+
+/** Avaliação teórica: dois slides. */
+export function resumirTeorica<T extends Filtravel & { pontos: number }>(linhas: T[], maximo: number): { paginas: FotoPainel[][] } {
+  return { paginas: [
+    [
+      { titulo: "Avaliação por mês", tipo: "barras", itens: porMes(linhas) },
+      { titulo: "Aptos vs Inaptos por Base", tipo: "duplas", itens: duplas(linhas, "baseK") },
+      { titulo: "Aptos vs Inaptos por Gerência", tipo: "duplas", itens: duplas(linhas, "gerenciaK") },
+      { titulo: "Aptos vs Inaptos por Coordenador", tipo: "duplas", itens: duplas(linhas, "coordK") },
+      { titulo: "Média por Coordenador", tipo: "lista", itens: medias(linhas, "coordK"), max: maximo },
+      roscaInaptos(linhas),
+    ],
+    [
+      { titulo: "Média por Base", tipo: "barras", itens: medias(linhas, "baseK").slice(0, 8) },
+      { titulo: "Média por Gerência", tipo: "barras", itens: medias(linhas, "gerenciaK").slice(0, 8) },
+      { titulo: "Média de Avaliação por colaborador", tipo: "lista", itens: medias(linhas, "colabNome"), max: maximo },
+    ],
+  ] };
+}
+
+/** Avaliação prática: dois slides. */
+export function resumirPratica<T extends Filtravel & { tipo: string }>(linhas: T[]): { paginas: FotoPainel[][] } {
+  return { paginas: [
+    [
+      { titulo: "Avaliação por mês", tipo: "barras", itens: porMes(linhas) },
+      { titulo: "Aptos vs Inaptos por Base", tipo: "duplas", itens: duplas(linhas, "baseK") },
+      { titulo: "Aptos vs Inaptos por Gerência", tipo: "duplas", itens: duplas(linhas, "gerenciaK") },
+      { titulo: "Aptos vs Inaptos por Coordenador", tipo: "duplas", itens: duplas(linhas, "coordK") },
+      roscaInaptos(linhas),
+    ],
+    [
+      { titulo: "Colaboradores Aptos", tipo: "lista", itens: contar(linhas.filter((l) => l.ok), "colabNome") },
+      { titulo: "Colaboradores Inaptos", tipo: "lista", itens: contar(linhas.filter((l) => !l.ok), "colabNome"), cor: "vermelho" },
+      { titulo: "Colaboradores Reteste", tipo: "lista", itens: contar(linhas.filter((l) => l.tipo === "reteste"), "colabNome"), cor: "ambar" },
+    ],
+  ] };
 }
 
 /** Texto com os filtros ativos, para constar na imagem. */
@@ -142,36 +251,69 @@ export function descreverFiltros(f: Filtros, nomeColab?: string, situacao?: { si
   return p.length ? `Filtros: ${p.join(" · ")}` : "Todos os dados, sem filtros";
 }
 
-/** Botão "Fotografia": gera a imagem do resumo, mostra a prévia e permite baixar o PNG. */
+/** Arquivo .pptx no formato padrão 16:9 (13,333 × 7,5 pol.), uma imagem ocupando cada slide. */
+async function baixarPptx(urls: string[], arquivo: string) {
+  const { default: PptxGenJS } = await import("pptxgenjs");
+  const pptx = new PptxGenJS();
+  pptx.layout = "LAYOUT_WIDE";
+  for (const data of urls) pptx.addSlide().addImage({ data, x: 0, y: 0, w: 13.333, h: 7.5 });
+  await pptx.writeFile({ fileName: `${arquivo}.pptx` });
+}
+
+/** Botão "Fotografia": gera os slides, mostra a prévia e permite baixar em PowerPoint ou PNG. */
 export function BotaoFotografia({ montar }: { montar: () => FotoDados }) {
-  const [foto, setFoto] = useState<{ url: string; arquivo: string }>();
+  const [foto, setFoto] = useState<{ urls: string[]; arquivo: string }>();
   const [erro, setErro] = useState<string>();
+  const [gerando, setGerando] = useState(false);
 
   function gerar() {
     setErro(undefined);
     try {
       const d = montar();
-      setFoto({ url: desenharFotografia(d).toDataURL("image/png"), arquivo: d.arquivo });
+      setFoto({ urls: d.paginas.map((_, i) => desenharSlide(d, i).toDataURL("image/png")), arquivo: d.arquivo });
     } catch (e) { setErro((e as Error).message); }
   }
 
+  async function powerpoint() {
+    if (!foto) return;
+    setErro(undefined); setGerando(true);
+    try { await baixarPptx(foto.urls, foto.arquivo); }
+    catch (e) { setErro(`Não foi possível gerar o PowerPoint: ${(e as Error).message}`); }
+    finally { setGerando(false); }
+  }
+
+  const nome = (i: number) => `${foto!.arquivo}${foto!.urls.length > 1 ? `-slide-${i + 1}` : ""}.png`;
+
   return (
     <>
-      <button type="button" className="btn btn-g !px-3.5 !py-2 !text-sm" onClick={gerar} title="Gerar uma imagem 16:9 deste resumo">
+      <button type="button" className="btn btn-g !px-3.5 !py-2 !text-sm" onClick={gerar} title="Gerar slides 16:9 deste relatório">
         <Camera width={16} height={16} /> Fotografia
       </button>
-      {erro && <span className="chip chip-bad">{erro}</span>}
-      {foto && (
-        <Modal titulo="Fotografia do relatório (16:9)" onFechar={() => setFoto(undefined)}>
+      {erro && !foto && <span className="chip chip-bad">{erro}</span>}
+      {/* no body: o cabeçalho é animado e prenderia a janela dentro dele */}
+      {foto && createPortal(
+        <Modal titulo="Fotografia do relatório (16:9)" largo onFechar={() => setFoto(undefined)}>
           <div className="space-y-4">
-            <img src={foto.url} alt="Resumo do relatório em imagem 16:9" className="w-full rounded-[var(--r)]" style={{ border: "1px solid var(--border)", aspectRatio: "16 / 9" }} />
-            <p className="muted text-xs">Imagem de 1920 × 1080 pixels, no formato de slide do PowerPoint. Ela reflete os filtros aplicados na tela.</p>
+            {foto.urls.map((url, i) => (
+              <figure key={i} className="space-y-1.5">
+                <img src={url} alt={`Slide ${i + 1} do relatório`} className="w-full" style={{ border: "1px solid var(--border)", aspectRatio: "16 / 9" }} />
+                <figcaption className="flex items-center justify-between gap-3 text-xs">
+                  <span className="muted">Slide {i + 1} de {foto.urls.length}</span>
+                  <a className="link" href={url} download={nome(i)}>Baixar esta imagem (PNG)</a>
+                </figcaption>
+              </figure>
+            ))}
+            <p className="muted text-xs">Slides no padrão 16:9 do PowerPoint, com os filtros aplicados na tela. Listas longas de nomes mostram os primeiros e informam quantos ficaram de fora.</p>
+            {erro && <p className="alert text-xs" role="alert">{erro}</p>}
             <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
               <button type="button" className="btn btn-g" onClick={() => setFoto(undefined)}>Fechar</button>
-              <a className="btn btn-p" href={foto.url} download={`${foto.arquivo}.png`}>Baixar imagem (PNG)</a>
+              <button type="button" className="btn btn-p" onClick={powerpoint} disabled={gerando}>
+                {gerando ? <><span className="spinner" /> Gerando…</> : "Baixar PowerPoint (.pptx)"}
+              </button>
             </div>
           </div>
-        </Modal>
+        </Modal>,
+        document.body,
       )}
     </>
   );

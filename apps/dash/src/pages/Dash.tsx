@@ -4,6 +4,7 @@ import type { RegistroTeorico } from "@ebc/shared";
 import { CabecalhoPagina } from "../components/Layout";
 import { Barras, Linha as GraficoLinha, ListaContagem, Painel, Pizza } from "../components/Graficos";
 import { api, useAtualizacao } from "../lib/api";
+import { BotaoFotografia, descreverFiltros, resumirParticipacao } from "../lib/fotografia";
 import { BarraFiltros, Indicadores, agrupar, chaveMes, derivar, rotuloMes, useFiltros, type Filtravel } from "../lib/filtros";
 
 /** Horas de treinamento contabilizadas por participação na Escola do Bom Condutor. */
@@ -42,7 +43,18 @@ export default function Dash() {
 
   return (
     <section className="space-y-5">
-      <CabecalhoPagina titulo="Escola do" destaque="Bom Condutor" sub="Participação dos colaboradores · clique nos gráficos para filtrar." atualizadoEm={atualizadoEm} demo={demo} />
+      <CabecalhoPagina titulo="Escola do" destaque="Bom Condutor" sub="Participação dos colaboradores · clique nos gráficos para filtrar." atualizadoEm={atualizadoEm} demo={demo}>
+        {dados && todas.length > 0 && (
+          <BotaoFotografia montar={() => ({
+            titulo: "Escola do", destaque: "Bom Condutor", filtros: descreverFiltros(f, todas.find((l) => l.colabId === f.colaborador)?.colabNome),
+            kpis: [
+              { rot: "Colaboradores", val: colaboradores.toLocaleString("pt-BR"), cor: "verde" },
+              { rot: "Horas treinadas", val: (linhas.length * HORAS_POR_PARTICIPACAO).toLocaleString("pt-BR"), cor: "azul" },
+            ],
+            ...resumirParticipacao(linhas, HORAS_POR_PARTICIPACAO), arquivo: `Escola-do-Bom-Condutor-${new Date().toISOString().slice(0, 10)}`,
+          })} />
+        )}
+      </CabecalhoPagina>
       <BarraFiltros todas={todas} ctl={ctl} />
 
       {demo && <p className="chip chip-warn af">DADOS DE DEMONSTRAÇÃO (fictícios)</p>}

@@ -4,7 +4,7 @@ import type { RegistroPratico } from "@ebc/shared";
 import { CabecalhoPagina } from "../components/Layout";
 import { Barras, BarrasDuplas, ListaContagem, Painel, Rosca } from "../components/Graficos";
 import { api, useAtualizacao } from "../lib/api";
-import { BotaoFotografia, descreverFiltros, resumirLinhas } from "../lib/fotografia";
+import { BotaoFotografia, descreverFiltros, resumirPratica } from "../lib/fotografia";
 import { BarraFiltros, Indicadores, agrupar, chaveMes, derivar, rotuloMes, useFiltros, type Filtravel } from "../lib/filtros";
 
 type Linha = RegistroPratico & Filtravel;
@@ -55,7 +55,7 @@ export default function Pratica() {
               { rot: "Inaptos AP", val: String(inaptos), cor: "vermelho" },
               { rot: "Reteste", val: String(linhas.filter((l) => l.tipo === "reteste").length), cor: "ambar" },
             ],
-            ...resumirLinhas(linhas), arquivo: `Avaliacao-Pratica-${new Date().toISOString().slice(0, 10)}`,
+            ...resumirPratica(linhas), arquivo: `Avaliacao-Pratica-${new Date().toISOString().slice(0, 10)}`,
           })} />
         )}
       </CabecalhoPagina>

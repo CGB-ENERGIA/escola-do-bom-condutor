@@ -4,7 +4,7 @@ import { REGRAS, type RegistroTeorico } from "@ebc/shared";
 import { CabecalhoPagina } from "../components/Layout";
 import { Barras, BarrasDuplas, Painel, Ranking, Rosca, fmt } from "../components/Graficos";
 import { api, useAtualizacao } from "../lib/api";
-import { BotaoFotografia, descreverFiltros, resumirLinhas } from "../lib/fotografia";
+import { BotaoFotografia, descreverFiltros, resumirTeorica } from "../lib/fotografia";
 import { BarraFiltros, Indicadores, agrupar, chaveMes, derivar, media, rotuloMes, useFiltros, type Filtravel } from "../lib/filtros";
 
 type Linha = RegistroTeorico & Filtravel;
@@ -53,7 +53,7 @@ export default function Teorica() {
               { rot: "Inaptos", val: linhas.length ? String(inaptos) : "—", cor: "vermelho" },
               { rot: "Média AT", val: linhas.length ? fmt(media(linhas.map((l) => l.pontos))) : "—", cor: "suave" },
             ],
-            ...resumirLinhas(linhas), arquivo: `Avaliacao-Teorica-${new Date().toISOString().slice(0, 10)}`,
+            ...resumirTeorica(linhas, REGRAS.teorica.totalQuestoes), arquivo: `Avaliacao-Teorica-${new Date().toISOString().slice(0, 10)}`,
           })} />
         )}
       </CabecalhoPagina>
