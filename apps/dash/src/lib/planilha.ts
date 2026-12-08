@@ -63,14 +63,57 @@ export function montarPlanilha<T>(colunas: Coluna<T>[], registros: T[]): Row[] {
   return [titulos, ...linhas];
 }
 
-async function gravar<T>(aba: string, arquivo: string, colunas: Coluna<T>[], registros: T[]) {
-  const { default: writeXlsxFile } = await import("write-excel-file/browser");
-  await writeXlsxFile(montarPlanilha(colunas, registros), {
-    sheet: aba,
-    columns: colunas.map((c) => ({ width: c.largura })),
-    stickyRowsCount: 1,
-  }).toFile(`${arquivo}-${new Date().toLocaleDateString("sv-SE")}.xlsx`);
+/* Banco completo: as duas provas numa tabela só (para filtro e tabela dinâmica) + o detalhe de cada uma. */
+type Linha = Pessoa & {
+  quando: string | null; prova: "Teórica" | "Prática"; programa: string; tipo: string | null; categoria: string | null;
+  acertos: number | null; infracoes: number | null; resultado: string; avaliador: string | null;
+};
+
+const COMPLETO: Coluna<Linha>[] = [
+  { titulo: "Data e hora", largura: 17, valor: (r) => data(r.quando) },
+  { titulo: "Prova", largura: 9, valor: (r) => r.prova },
+  ...pessoa<Linha>(),
+  { titulo: "Programa", largura: 24, valor: (r) => r.programa },
+  { titulo: "Tipo", largura: 10, valor: (r) => r.tipo },
+  { titulo: "Categoria / veículo", largura: 22, valor: (r) => r.categoria },
+  { titulo: "Acertos (teórica)", largura: 17, valor: (r) => r.acertos },
+  { titulo: "Pontos de infração (prática)", largura: 28, valor: (r) => r.infracoes },
+  { titulo: "Resultado", largura: 12, valor: (r) => r.resultado },
+  { titulo: "Avaliador", largura: 28, valor: (r) => r.avaliador },
+];
+
+/** Junta teóricas e práticas, da mais recente para a mais antiga (sem data no fim). */
+export function juntar(teoricas: RegistroTeorico[], praticas: RegistroPratico[]): Linha[] {
+  return [
+    ...teoricas.map((r): Linha => ({
+      ...r, quando: r.finalizadaEm, prova: "Teórica", programa: "Escola do Bom Condutor", tipo: null, categoria: CATEGORIAS[r.categoria],
+      acertos: r.pontos, infracoes: null, resultado: r.aprovado ? "Aprovado" : "Reprovado", avaliador: null,
+    })),
+    ...praticas.map((r): Linha => ({
+      ...r, quando: r.realizadaEm, prova: "Prática", programa: r.programa, tipo: r.tipo === "reteste" ? "Reteste" : "Primeira",
+      categoria: r.veiculo ? VEICULOS[r.veiculo] : null, acertos: null, infracoes: r.pontos, resultado: r.apto ? "Apto" : "Inapto", avaliador: r.avaliador,
+    })),
+  ].sort((a, b) => (b.quando ?? "").localeCompare(a.quando ?? ""));
 }
 
-export const exportarTeoricas = (r: RegistroTeorico[]) => gravar("Avaliações teóricas", "Avaliacoes-Teoricas", TEORICA, r);
-export const exportarPraticas = (r: RegistroPratico[]) => gravar("Avaliações práticas", "Avaliacoes-Praticas", PRATICA, r);
+const folha = <T>(aba: string, colunas: Coluna<T>[], registros: T[]) => ({
+  sheet: aba,
+  data: montarPlanilha(colunas, registros),
+  columns: colunas.map((c) => ({ width: c.largura })),
+  stickyRowsCount: 1,
+});
+
+export const folhasCompletas = (teoricas: RegistroTeorico[], praticas: RegistroPratico[]) => [
+  folha("Banco completo", COMPLETO, juntar(teoricas, praticas)),
+  folha("Avaliações teóricas", TEORICA, teoricas),
+  folha("Avaliações práticas", PRATICA, praticas),
+];
+
+async function gravar(arquivo: string, folhas: ReturnType<typeof folha>[]) {
+  const { default: writeXlsxFile } = await import("write-excel-file/browser");
+  await writeXlsxFile(folhas).toFile(`${arquivo}-${new Date().toLocaleDateString("sv-SE")}.xlsx`);
+}
+
+export const exportarTeoricas = (r: RegistroTeorico[]) => gravar("Avaliacoes-Teoricas", [folha("Avaliações teóricas", TEORICA, r)]);
+export const exportarPraticas = (r: RegistroPratico[]) => gravar("Avaliacoes-Praticas", [folha("Avaliações práticas", PRATICA, r)]);
+export const exportarBanco = (t: RegistroTeorico[], p: RegistroPratico[]) => gravar("Banco-de-Avaliacoes", folhasCompletas(t, p));

@@ -7,7 +7,7 @@ import {
 import { api, sessao } from "../lib/api";
 import { Ferramentas } from "../components/Layout";
 import { Indicadores } from "../lib/filtros";
-import { exportarPraticas, exportarTeoricas } from "../lib/planilha";
+import { exportarBanco, exportarPraticas, exportarTeoricas } from "../lib/planilha";
 import { Modal } from "./Configuracao";
 
 const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
@@ -75,10 +75,13 @@ export default function BancoDados() {
   const carregando = !teoricas && !praticas && !erro;
   const filtrando = !!(busca || situacao || programa);
 
-  /** Exporta a aba aberta com os filtros aplicados (todas as páginas). */
-  async function exportar() {
+  /** "aba": a aba aberta com os filtros (todas as páginas). "tudo": teóricas e práticas, sem filtros. */
+  async function exportar(o: "aba" | "tudo") {
     setErro(undefined); setExportando(true);
-    try { await (aba === "teorica" ? exportarTeoricas(tFiltradas) : exportarPraticas(pFiltradas)); }
+    try {
+      if (o === "tudo") await exportarBanco(porData(teoricas ?? [], (r) => r.finalizadaEm), porData(praticas ?? [], (r) => r.realizadaEm));
+      else await (aba === "teorica" ? exportarTeoricas(tFiltradas) : exportarPraticas(pFiltradas));
+    }
     catch (e) { setErro(`Não foi possível gerar o Excel: ${(e as Error).message}`); }
     finally { setExportando(false); }
   }
@@ -148,9 +151,17 @@ export default function BancoDados() {
           <section className="card au p-4 sm:p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
               <span className="muted text-xs"><strong style={{ color: "var(--fg)" }}>{lista.length}</strong> {lista.length === 1 ? "avaliação" : "avaliações"}{filtrando ? " com os filtros aplicados" : ""}</span>
-              <button type="button" className="btn btn-g !px-3.5 !py-2 !text-sm" onClick={exportar} disabled={exportando || lista.length === 0}>
-                {exportando ? <><span className="spinner" /> Gerando…</> : "Exportar Excel (.xlsx)"}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {exportando && <span className="muted flex items-center gap-2 text-xs"><span className="spinner" /> Gerando…</span>}
+                <button type="button" className="btn btn-g !px-3.5 !py-2 !text-sm" onClick={() => exportar("aba")} disabled={exportando || lista.length === 0}
+                  title="Só a aba aberta, com os filtros aplicados">
+                  {aba === "teorica" ? "Exportar teóricas" : "Exportar práticas"}
+                </button>
+                <button type="button" className="btn btn-p !px-3.5 !py-2 !text-sm" onClick={() => exportar("tudo")} disabled={exportando}
+                  title="Todas as avaliações teóricas e práticas, sem filtros">
+                  Exportar tudo (teóricas + práticas)
+                </button>
+              </div>
             </div>
             {lista.length === 0 ? (
               <p className="faint grid min-h-[8rem] place-items-center text-sm">Nenhuma avaliação encontrada.</p>
