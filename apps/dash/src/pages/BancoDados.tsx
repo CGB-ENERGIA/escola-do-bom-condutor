@@ -7,6 +7,7 @@ import {
 import { api, sessao } from "../lib/api";
 import { Ferramentas } from "../components/Layout";
 import { Indicadores } from "../lib/filtros";
+import { exportarPraticas, exportarTeoricas } from "../lib/planilha";
 import { Modal } from "./Configuracao";
 
 const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
@@ -39,6 +40,7 @@ export default function BancoDados() {
   const [situacao, setSituacao] = useState("");
   const [programa, setPrograma] = useState("");
   const [pagina, setPagina] = useState(0);
+  const [exportando, setExportando] = useState(false);
 
   const carregar = useCallback(async () => {
     try {
@@ -72,6 +74,14 @@ export default function BancoDados() {
   const ini = pagina * POR_PAGINA;
   const carregando = !teoricas && !praticas && !erro;
   const filtrando = !!(busca || situacao || programa);
+
+  /** Exporta a aba aberta com os filtros aplicados (todas as páginas). */
+  async function exportar() {
+    setErro(undefined); setExportando(true);
+    try { await (aba === "teorica" ? exportarTeoricas(tFiltradas) : exportarPraticas(pFiltradas)); }
+    catch (e) { setErro(`Não foi possível gerar o Excel: ${(e as Error).message}`); }
+    finally { setExportando(false); }
+  }
 
   return (
     <section className="space-y-5">
@@ -136,6 +146,12 @@ export default function BancoDados() {
           </div>
 
           <section className="card au p-4 sm:p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <span className="muted text-xs"><strong style={{ color: "var(--fg)" }}>{lista.length}</strong> {lista.length === 1 ? "avaliação" : "avaliações"}{filtrando ? " com os filtros aplicados" : ""}</span>
+              <button type="button" className="btn btn-g !px-3.5 !py-2 !text-sm" onClick={exportar} disabled={exportando || lista.length === 0}>
+                {exportando ? <><span className="spinner" /> Gerando…</> : "Exportar Excel (.xlsx)"}
+              </button>
+            </div>
             {lista.length === 0 ? (
               <p className="faint grid min-h-[8rem] place-items-center text-sm">Nenhuma avaliação encontrada.</p>
             ) : (
