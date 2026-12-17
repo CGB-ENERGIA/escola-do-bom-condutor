@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import {
   CRITERIOS_PRATICOS, PROGRAMAS, REGRAS, avaliarPratica,
-  type AusentesAcao, type AvaliacaoPratica, type BaseColaboradoresRes, type Colaborador, type Categoria, type CruzamentoRes, type DashboardPraticaRes, type DashboardTeoricaRes, type DetalheTeoricaRes, type LoginInstrutorReq,
+  type AusentesAcao, type AvaliacaoPratica, type BaseColaboradoresRes, type Colaborador, type Categoria, type CoberturaRes, type CruzamentoRes, type DashboardPraticaRes, type DashboardTeoricaRes, type DetalheTeoricaRes, type LoginInstrutorReq,
   type InsightsRes, type LinhaMapaCalor, type MapaCalorRes, type Ocorrencia, type PapelUsuario, type Sinistro, type Usuario, type UsuariosRes, type QuestaoCatalogo, type RegistroCruzamento, type RegistroPratico, type RegistroTeorico, type RegistroTeoricoDetalhe,
   type ResumoAvaliacao, type Tentativa,
 } from "@ebc/shared";
@@ -528,6 +528,35 @@ export function dashboardRoutes(repo: Repository) {
       });
     }
     return c.json({ demo: false, registros } satisfies CruzamentoRes);
+  });
+
+  /**
+   * GET /api/dashboard/cobertura -> TODOS os colaboradores do quadro (não só quem fez prova), cada um com o que já fez.
+   * Serve para o relatório "Cobertura por base": quem já passou pela Escola do Bom Condutor e quem ainda falta.
+   */
+  app.get("/cobertura", async (c) => {
+    type Item = { data: string | null; ok: boolean; pontos: number };
+    const resumir = (xs: Item[] | undefined): ResumoAvaliacao | null => {
+      if (!xs?.length) return null;
+      const ult = [...xs].sort((a, b) => (b.data ?? "").localeCompare(a.data ?? ""))[0]!;
+      return { qtd: xs.length, ultima: ult.data, ok: ult.ok, pontos: ult.pontos };
+    };
+    const ESCOLA = "Escola do Bom Condutor";
+    const teoricas = new Map<string, Item[]>(), escola = new Map<string, Item[]>(), olho = new Map<string, Item[]>(), checagem = new Map<string, Item[]>();
+    const add = (m: Map<string, Item[]>, id: string, it: Item) => (m.get(id) ?? m.set(id, []).get(id)!).push(it);
+    for (const t of (await repo.listarTentativas()).filter((x) => x.finalizadaEm && x.resultado))
+      add(teoricas, t.colaboradorId, { data: t.finalizadaEm!, ok: t.resultado!.aprovado, pontos: t.resultado!.pontos });
+    for (const a of await repo.listarAvaliacoesPraticas()) {
+      const prog = a.programa ?? ESCOLA;
+      add(prog === ESCOLA ? escola : prog === "Checagem in loco" ? checagem : olho, a.colaboradorId, { data: a.realizadaEm, ok: a.resultado.apto, pontos: a.resultado.pontos });
+    }
+    const registros = (await repo.listarColaboradores())
+      .filter((x) => x.situacao !== "TESTE" && x.base !== "TESTE" && x.gerencia !== "TESTE")
+      .map((x) => ({
+        colaboradorId: x.id, nome: x.nome, matricula: x.matricula, funcao: x.funcao, base: x.base, gerencia: x.gerencia, coordenador: x.gerente ?? null, situacaoColab: x.situacao ?? "ATIVO",
+        teorica: resumir(teoricas.get(x.id)), praticaEscola: resumir(escola.get(x.id)), praticaOlho: resumir(olho.get(x.id)), praticaChecagem: resumir(checagem.get(x.id)),
+      }));
+    return c.json({ registros } satisfies CoberturaRes);
   });
 
   /**

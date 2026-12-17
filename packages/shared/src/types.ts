@@ -358,6 +358,10 @@ export type RegistroCruzamento = {
 };
 export type CruzamentoRes = { demo: boolean; registros: RegistroCruzamento[] };
 
+/** Um registro por colaborador do quadro (inclusive quem ainda não fez nada): serve para saber quem já passou pela Escola e quem falta. */
+export type RegistroCobertura = RegistroCruzamento & { funcao: string | null };
+export type CoberturaRes = { registros: RegistroCobertura[] };
+
 /** Questão da prova com gabarito, usada só no detalhamento do painel (área restrita). */
 export type QuestaoCatalogo = {
   id: string;

@@ -6,6 +6,7 @@ import { useTema } from "../lib/theme";
 
 const TODOS = [
   { to: "/", rot: "Dash", Icone: Grafico, fim: true },
+  { to: "/cobertura", rot: "Cobertura por base", Icone: Pessoas },
   { to: "/teorica", rot: "Avaliação Teórica", Icone: Lista },
   { to: "/pratica", rot: "Avaliação Prática", Icone: Volante },
   { to: "/detalhamento", rot: "Detalhamento", Icone: Detalhe },

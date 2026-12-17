@@ -3,6 +3,7 @@ import Layout from "./components/Layout";
 import { sessao } from "./lib/api";
 import Login from "./pages/Login";
 import Dash from "./pages/Dash";
+import Cobertura from "./pages/Cobertura";
 import Teorica from "./pages/Teorica";
 import Pratica from "./pages/Pratica";
 import Detalhamento from "./pages/Detalhamento";
@@ -23,6 +24,7 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       <Route element={<Protegido><Layout /></Protegido>}>
         <Route index element={<Dash />} />
+        <Route path="cobertura" element={<Cobertura />} />
         <Route path="teorica" element={<Teorica />} />
         <Route path="pratica" element={<Pratica />} />
         <Route path="detalhamento" element={<Detalhamento />} />

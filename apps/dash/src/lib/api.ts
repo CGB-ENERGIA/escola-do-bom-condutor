@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
-  AusentesAcao, BaseColaboradoresRes, Colaborador, CruzamentoRes, DashboardPraticaRes, DashboardTeoricaRes, DetalheTeoricaRes, ImportacaoRes, ImportacaoSinistrosRes, InsightsRes, LoginInstrutorRes, MapaCalorRes, PapelUsuario, Usuario, UsuariosRes,
+  AusentesAcao, BaseColaboradoresRes, CoberturaRes, Colaborador, CruzamentoRes, DashboardPraticaRes, DashboardTeoricaRes, DetalheTeoricaRes, ImportacaoRes, ImportacaoSinistrosRes, InsightsRes, LoginInstrutorRes, MapaCalorRes, PapelUsuario, Usuario, UsuariosRes,
 } from "@ebc/shared";
 
 /** Campos do formulário de usuário (a senha só é enviada quando preenchida). */
@@ -73,6 +73,7 @@ export const api = {
     fetch(`/api/dashboard/provas/${tipo}/${encodeURIComponent(id)}`, { method: "DELETE", headers: auth() }).then(json<{ ok: boolean }>),
   cruzamento: (demo: boolean) =>
     fetch(`/api/dashboard/cruzamento${demo ? "?demo=1" : ""}`, { headers: auth(), cache: "no-store" }).then(json<CruzamentoRes>),
+  cobertura: () => fetch("/api/dashboard/cobertura", { headers: auth(), cache: "no-store" }).then(json<CoberturaRes>),
   pratica: (demo: boolean) =>
     fetch(`/api/dashboard/pratica${demo ? "?demo=1" : ""}`, { headers: auth(), cache: "no-store" }).then(json<DashboardPraticaRes>),
 };

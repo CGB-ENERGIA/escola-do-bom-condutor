@@ -117,3 +117,42 @@ async function gravar(arquivo: string, folhas: ReturnType<typeof folha>[]) {
 export const exportarTeoricas = (r: RegistroTeorico[]) => gravar("Avaliacoes-Teoricas", [folha("Avaliações teóricas", TEORICA, r)]);
 export const exportarPraticas = (r: RegistroPratico[]) => gravar("Avaliacoes-Praticas", [folha("Avaliações práticas", PRATICA, r)]);
 export const exportarBanco = (t: RegistroTeorico[], p: RegistroPratico[]) => gravar("Banco-de-Avaliacoes", folhasCompletas(t, p));
+
+/* Cobertura por base: resumo + quem falta + quem já participou. */
+export type LinhaResumoCobertura = { base: string; quadro: number; participaram: number; pct: number; faltam: number; completo: number; parcial: number; complementar: number };
+export type LinhaPessoaCobertura = {
+  matricula: string; nome: string; funcao: string | null; base: string; gerencia: string; coordenador: string; situacao: string; status: string;
+  teorica: string; praticaEscola: string; deOlho: string; checagem: string;
+};
+
+const RESUMO: Coluna<LinhaResumoCobertura>[] = [
+  { titulo: "Base", largura: 10, valor: (r) => r.base },
+  { titulo: "Colaboradores no quadro", largura: 24, valor: (r) => r.quadro },
+  { titulo: "Já participaram", largura: 16, valor: (r) => r.participaram },
+  { titulo: "% que participou", largura: 17, valor: (r) => Math.round(r.pct * 10) / 10 },
+  { titulo: "Ainda faltam", largura: 13, valor: (r) => r.faltam },
+  { titulo: "Completo (teórica + prática)", largura: 28, valor: (r) => r.completo },
+  { titulo: "Parcial (uma etapa da Escola)", largura: 29, valor: (r) => r.parcial },
+  { titulo: "Só ação complementar", largura: 21, valor: (r) => r.complementar },
+];
+const PESSOAS: Coluna<LinhaPessoaCobertura>[] = [
+  { titulo: "Matrícula", largura: 11, valor: (r) => r.matricula },
+  { titulo: "Colaborador", largura: 42, valor: (r) => r.nome },
+  { titulo: "Função", largura: 32, valor: (r) => r.funcao },
+  { titulo: "Base", largura: 9, valor: (r) => r.base },
+  { titulo: "Gerência", largura: 14, valor: (r) => r.gerencia },
+  { titulo: "Coordenador", largura: 28, valor: (r) => r.coordenador },
+  { titulo: "Situação do colaborador", largura: 22, valor: (r) => r.situacao },
+  { titulo: "Situação na Escola", largura: 22, valor: (r) => r.status },
+  { titulo: "Teórica", largura: 12, valor: (r) => r.teorica },
+  { titulo: "Prática Escola", largura: 15, valor: (r) => r.praticaEscola },
+  { titulo: "De Olho na Condução", largura: 21, valor: (r) => r.deOlho },
+  { titulo: "Checagem in loco", largura: 17, valor: (r) => r.checagem },
+];
+
+export const exportarCobertura = (resumo: LinhaResumoCobertura[], faltam: LinhaPessoaCobertura[], participaram: LinhaPessoaCobertura[]) =>
+  gravar("Cobertura-Escola-do-Bom-Condutor", [
+    folha("Resumo por base", RESUMO, resumo),
+    folha("Ainda faltam", PESSOAS, faltam),
+    folha("Já participaram", PESSOAS, participaram),
+  ]);
