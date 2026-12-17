@@ -121,9 +121,9 @@ export default function Prova() {
 
       {/* Questão (key reinicia a animação ao trocar) */}
       <fieldset key={q.id} disabled={esgotado} className="card as p-5 sm:p-7" style={{ animationName: sentido > 0 ? "slideIn" : "fadeIn" }}>
-        <legend className="sr-only">Questão {q.numero}</legend>
+        <legend className="sr-only">Questão {i + 1}</legend>
         <p className="text-[1.05rem] font-semibold leading-relaxed sm:text-lg">
-          <span style={{ color: "var(--p)" }}>{q.numero}.</span> {q.enunciado}
+          <span style={{ color: "var(--p)" }}>{i + 1}.</span> {q.enunciado}
         </p>
         <div className="mt-5 space-y-2.5" role="radiogroup">
           {q.alternativas.map((a, idx) => (
@@ -158,9 +158,9 @@ export default function Prova() {
         <p className="muted mb-3 text-xs font-semibold uppercase tracking-wider">Navegação</p>
         <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-10">
           {prova.questoes.map((x, idx) => (
-            <button key={x.id} disabled={esgotado} onClick={() => ir(idx)} aria-label={`Ir para questão ${x.numero}`}
+            <button key={x.id} disabled={esgotado} onClick={() => ir(idx)} aria-label={`Ir para questão ${idx + 1}`}
               aria-current={idx === i} data-done={!!respostas[x.id]} className="qn">
-              {x.numero}
+              {idx + 1}
             </button>
           ))}
         </div>
@@ -205,7 +205,7 @@ export default function Prova() {
                 <p className="muted mb-2 text-xs font-semibold">Sem resposta (toque para ir até a questão):</p>
                 <div className="flex flex-wrap gap-1.5">
                   {semResposta.map(({ x, idx }) => (
-                    <button key={x.id} type="button" className="qn !h-9 !w-10" onClick={() => { setConfirmando(false); ir(idx); }} aria-label={`Ir para a questão ${x.numero}`}>{x.numero}</button>
+                    <button key={x.id} type="button" className="qn !h-9 !w-10" onClick={() => { setConfirmando(false); ir(idx); }} aria-label={`Ir para a questão ${idx + 1}`}>{idx + 1}</button>
                   ))}
                 </div>
               </div>

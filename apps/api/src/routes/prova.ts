@@ -21,7 +21,9 @@ export function provaRoutes(repo: Repository) {
     await repo.salvarTentativa({
       id: tentativaId, colaboradorId, categoria, iniciadaEm: agora.toISOString(), expiraEm,
     });
-    const questoes: QuestaoPublica[] = (await repo.getQuestoes(categoria)).map(
+    // Cada prova sai com as questões em ordem própria (Fisher-Yates), para dificultar cola entre
+    // colaboradores que fazem a prova no mesmo lugar. A correção é por id da questão, então a ordem não afeta a nota.
+    const questoes: QuestaoPublica[] = embaralhar(await repo.getQuestoes(categoria)).map(
       ({ correta: _gabarito, ...q }) => q,
     );
     const res: IniciarTentativaRes = {
@@ -81,6 +83,17 @@ export function provaRoutes(repo: Repository) {
   });
 
   return app;
+}
+
+function embaralhar<T>(itens: readonly T[]): T[] {
+  const a = [...itens];
+  const r = new Uint32Array(a.length);
+  crypto.getRandomValues(r);
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = r[i]! % (i + 1);
+    [a[i], a[j]] = [a[j]!, a[i]!];
+  }
+  return a;
 }
 
 const JANELA_SELFIE_MS = 60 * 60_000; // a selfie precisa ser enviada em até 1 hora depois do fim da prova

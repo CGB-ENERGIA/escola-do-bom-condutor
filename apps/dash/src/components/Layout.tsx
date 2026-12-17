@@ -6,10 +6,10 @@ import { useTema } from "../lib/theme";
 
 const TODOS = [
   { to: "/", rot: "Dash", Icone: Grafico, fim: true },
-  { to: "/cobertura", rot: "Cobertura por base", Icone: Pessoas },
   { to: "/teorica", rot: "Avaliação Teórica", Icone: Lista },
   { to: "/pratica", rot: "Avaliação Prática", Icone: Volante },
   { to: "/detalhamento", rot: "Detalhamento", Icone: Detalhe },
+  { to: "/cobertura", rot: "Cobertura por base", Icone: Pessoas },
   { to: "/mapa-de-calor", rot: "Mapa de calor", Icone: MapaIcone },
   { to: "/insights", rot: "Insights", Icone: Lampada },
   { to: "/questoes", rot: "Questões e respostas", Icone: Pergunta },
