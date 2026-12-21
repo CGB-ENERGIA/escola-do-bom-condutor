@@ -7,7 +7,13 @@ import { agrupar, chaveMes, media, rotuloMes, type Filtravel, type Filtros, MESE
 /* ── Fotografia: o relatório em slides 16:9 (1920×1080), para baixar como PowerPoint ou imagem ───────── */
 
 const L = 1920, A = 1080;
-const COR = { painel: "#101d19", borda: "#1d3029", texto: "#f1f7f4", suave: "#9db3ab", verde: "#34d6a0", vermelho: "#ff6b7a", azul: "#4da3ff", ambar: "#f5b942" };
+export type Tema = "escuro" | "claro";
+const TEMAS = {
+  escuro: { fundo: ["#0c1a15", "#08100d"], brilho: "rgba(52,214,160,.07)", painel: "#101d19", borda: "#1d3029", texto: "#f1f7f4", suave: "#9db3ab", verde: "#34d6a0", vermelho: "#ff6b7a", azul: "#4da3ff", ambar: "#f5b942" },
+  claro: { fundo: ["#f7faf9", "#edf4f1"], brilho: "rgba(14,143,104,.07)", painel: "#ffffff", borda: "#d8e5e0", texto: "#10241d", suave: "#546a62", verde: "#0e8f68", vermelho: "#d9364a", azul: "#1f6fd6", ambar: "#b7791f" },
+};
+/** Paleta do slide que está sendo desenhado (o desenho é síncrono, então uma variável basta). */
+let COR = TEMAS.escuro;
 const FONTE = 'system-ui, "Segoe UI", Roboto, Arial, sans-serif';
 
 type Cor = "verde" | "vermelho" | "azul" | "ambar" | "suave";
@@ -121,12 +127,13 @@ function rosca(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h
   });
 }
 
-export function desenharSlide(d: FotoDados, pagina: number): HTMLCanvasElement {
+export function desenharSlide(d: FotoDados, pagina: number, tema: Tema = "escuro"): HTMLCanvasElement {
+  COR = TEMAS[tema];
   const cv = document.createElement("canvas"); cv.width = L; cv.height = A;
   const ctx = cv.getContext("2d")!;
-  const g = ctx.createLinearGradient(0, 0, L, A); g.addColorStop(0, "#0c1a15"); g.addColorStop(1, "#08100d");
+  const g = ctx.createLinearGradient(0, 0, L, A); g.addColorStop(0, COR.fundo[0]!); g.addColorStop(1, COR.fundo[1]!);
   ctx.fillStyle = g; ctx.fillRect(0, 0, L, A);
-  ctx.fillStyle = "rgba(52,214,160,.07)"; ctx.beginPath(); ctx.arc(L - 120, 40, 380, 0, 7); ctx.fill();
+  ctx.fillStyle = COR.brilho; ctx.beginPath(); ctx.arc(L - 120, 40, 380, 0, 7); ctx.fill();
 
   // cabeçalho
   ctx.font = `800 54px ${FONTE}`;
@@ -260,29 +267,38 @@ async function baixarPptx(urls: string[], arquivo: string) {
   await pptx.writeFile({ fileName: `${arquivo}.pptx` });
 }
 
+const CHAVE_TEMA = "ebc.fotografia.tema";
+
 /** Botão "Fotografia": gera os slides, mostra a prévia e permite baixar em PowerPoint ou PNG. */
 export function BotaoFotografia({ montar }: { montar: () => FotoDados }) {
-  const [foto, setFoto] = useState<{ urls: string[]; arquivo: string }>();
+  const [foto, setFoto] = useState<{ dados: FotoDados; urls: string[] }>();
+  const [tema, setTema] = useState<Tema>(() => (localStorage.getItem(CHAVE_TEMA) === "claro" ? "claro" : "escuro"));
   const [erro, setErro] = useState<string>();
   const [gerando, setGerando] = useState(false);
 
+  const desenhar = (dados: FotoDados, t: Tema) => ({ dados, urls: dados.paginas.map((_, i) => desenharSlide(dados, i, t).toDataURL("image/png")) });
+
   function gerar() {
     setErro(undefined);
-    try {
-      const d = montar();
-      setFoto({ urls: d.paginas.map((_, i) => desenharSlide(d, i).toDataURL("image/png")), arquivo: d.arquivo });
-    } catch (e) { setErro((e as Error).message); }
+    try { setFoto(desenhar(montar(), tema)); }
+    catch (e) { setErro((e as Error).message); }
+  }
+
+  function trocarTema(t: Tema) {
+    setTema(t); localStorage.setItem(CHAVE_TEMA, t);
+    if (foto) setFoto(desenhar(foto.dados, t));
   }
 
   async function powerpoint() {
     if (!foto) return;
     setErro(undefined); setGerando(true);
-    try { await baixarPptx(foto.urls, foto.arquivo); }
+    try { await baixarPptx(foto.urls, arquivoTema()); }
     catch (e) { setErro(`Não foi possível gerar o PowerPoint: ${(e as Error).message}`); }
     finally { setGerando(false); }
   }
 
-  const nome = (i: number) => `${foto!.arquivo}${foto!.urls.length > 1 ? `-slide-${i + 1}` : ""}.png`;
+  const arquivoTema = () => `${foto!.dados.arquivo}-${tema}`;
+  const nome = (i: number) => `${arquivoTema()}${foto!.urls.length > 1 ? `-slide-${i + 1}` : ""}.png`;
 
   return (
     <>
@@ -294,6 +310,14 @@ export function BotaoFotografia({ montar }: { montar: () => FotoDados }) {
       {foto && createPortal(
         <Modal titulo="Fotografia do relatório (16:9)" largo onFechar={() => setFoto(undefined)}>
           <div className="space-y-4">
+            <div className="flex items-center gap-2" role="group" aria-label="Tema da fotografia">
+              <span className="muted text-xs">Tema</span>
+              {(["claro", "escuro"] as const).map((t) => (
+                <button key={t} type="button" className={`btn ${tema === t ? "btn-p" : "btn-g"} !px-3.5 !py-1.5 !text-xs`} aria-pressed={tema === t} onClick={() => trocarTema(t)}>
+                  {t === "claro" ? "Claro" : "Escuro"}
+                </button>
+              ))}
+            </div>
             {foto.urls.map((url, i) => (
               <figure key={i} className="space-y-1.5">
                 <img src={url} alt={`Slide ${i + 1} do relatório`} className="w-full" style={{ border: "1px solid var(--border)", aspectRatio: "16 / 9" }} />
