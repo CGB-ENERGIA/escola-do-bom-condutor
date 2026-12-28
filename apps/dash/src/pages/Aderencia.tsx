@@ -5,6 +5,7 @@ import { CabecalhoPagina } from "../components/Layout";
 import { Painel, fmt } from "../components/Graficos";
 import { api, useAtualizacao } from "../lib/api";
 import { BotaoFotografia, type FotoPainel } from "../lib/fotografia";
+import { Modal } from "./Configuracao";
 import { Indicadores, SEM, ordenarStatus, rotuloStatus, siglaBase } from "../lib/filtros";
 
 type Modo = "total" | "igual";
@@ -65,43 +66,56 @@ function Variacao({ antes, depois }: { antes: number; depois: number }) {
 }
 
 type Detalhe = { titulo: string; pessoas: { nome: string; base: string; marco: string; eventos: Evento[] }[] };
-const MAX_LINHAS = 10;
-
-/** Cartão ao passar o mouse (ou tocar): quais foram os desvios e de quem. */
-function CartaoDesvios({ x, y, titulo, pessoas }: Detalhe & { x: number; y: number }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ left: x + 16, top: y + 16 });
-  useLayoutEffect(() => {
-    const c = ref.current!, w = c.offsetWidth, h = c.offsetHeight;
-    setPos({
-      left: x + 16 + w > window.innerWidth - 8 ? Math.max(8, x - 16 - w) : x + 16,
-      top: y + 16 + h > window.innerHeight - 8 ? Math.max(8, window.innerHeight - 8 - h) : y + 16,
-    });
-  }, [x, y, titulo]);
-  const total = pessoas.reduce((s, p) => s + p.eventos.length, 0);
-  let restam = MAX_LINHAS;
-  const vis = pessoas.map((p) => { const evs = p.eventos.slice(0, Math.max(0, restam)); restam -= evs.length; return { ...p, evs }; }).filter((p) => p.evs.length);
-  const ocultos = total - vis.reduce((s, p) => s + p.evs.length, 0);
-  return createPortal(
-    <div ref={ref} className="tip" style={{ ...pos, maxWidth: "min(24rem, calc(100vw - 16px))" }} role="tooltip">
-      <p className="tip-t"><span>{titulo}</span></p>
-      {total === 0 ? <p className="faint text-xs">Nenhum desvio registrado.</p> : (
-        <ul className="space-y-2">
-          {vis.map((p) => (
-            <li key={p.nome} className="text-xs">
-              <p className="font-bold">{p.nome}</p>
-              <p className="faint">{p.base} · Escola em {brData(p.marco)}</p>
-              {p.evs.map((e, i) => (
-                <p key={i} className="mt-0.5 flex gap-1.5">
-                  <i className="mt-1 inline-block h-2 w-2 flex-none rounded-full" style={{ background: e.lado === "antes" ? COR_ANTES : COR_DEPOIS }} />
-                  <span><strong>{e.lado === "antes" ? "Antes" : "Depois"} · {brData(e.data)}</strong> — {e.tipo === "sinistro" ? "Sinistro" : "Excesso de velocidade"}: {e.texto}</span>
-                </p>
-              ))}
-            </li>
+/** Lista completa dos desvios, em colunas. */
+function ListaDesvios({ pessoas, colunas }: { pessoas: Detalhe["pessoas"]; colunas: number }) {
+  if (!pessoas.length) return <p className="faint text-xs">Nenhum desvio registrado.</p>;
+  return (
+    <ul style={{ columnCount: colunas, columnGap: "1.25rem" }}>
+      {pessoas.map((p) => (
+        <li key={p.nome} className="mb-2 text-[0.72rem] leading-snug" style={{ breakInside: "avoid" }}>
+          <p className="font-bold">{p.nome}</p>
+          <p className="faint">{p.base} · Escola em {brData(p.marco)}</p>
+          {p.eventos.map((e, i) => (
+            <p key={i} className="mt-0.5 flex gap-1.5">
+              <i className="mt-1 inline-block h-2 w-2 flex-none rounded-full" style={{ background: e.lado === "antes" ? COR_ANTES : COR_DEPOIS }} />
+              <span><strong>{e.lado === "antes" ? "Antes" : "Depois"} · {brData(e.data)}</strong> — {e.tipo === "sinistro" ? "" : "Excesso de velocidade: "}{e.texto.replace("envolvidos: ", "").replace("gravidade: ", "")}</span>
+            </p>
           ))}
-        </ul>
-      )}
-      {ocultos > 0 && <p className="faint mt-2 text-xs">+ {ocultos} desvio(s). Veja os nomes na lista de colaboradores.</p>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const LARGURA_COLUNA = 300;
+/** Quantas colunas o cartão precisa (e cabem na tela) para mostrar tudo sem rolagem. */
+function colunasPara(pessoas: Detalhe["pessoas"]) {
+  const linhas = pessoas.reduce((s, p) => s + 2 + p.eventos.length * 2, 0);
+  const porAltura = Math.max(1, Math.ceil((linhas * 16) / Math.max(200, window.innerHeight - 110)));
+  return Math.max(1, Math.min(porAltura, Math.floor((window.innerWidth - 48) / LARGURA_COLUNA), pessoas.length || 1));
+}
+
+/** Cartão ao passar o mouse: quais foram os desvios e de quem. Cresce em colunas e, se ainda assim não couber, reduz a escala. */
+function CartaoDesvios({ x, y, titulo, pessoas }: Detalhe & { x: number; y: number }) {
+  const ref = useRef<HTMLDivElement>(null), miolo = useRef<HTMLDivElement>(null);
+  const colunas = colunasPara(pessoas);
+  useLayoutEffect(() => {
+    const c = ref.current!, m = miolo.current!;
+    m.style.zoom = "1";
+    const escala = Math.min(1, (window.innerHeight - 48) / m.offsetHeight);
+    m.style.zoom = String(escala);
+    const { width: w, height: h } = c.getBoundingClientRect();
+    const direita = x + 16 + w <= window.innerWidth - 8, esquerda = x - 16 - w >= 8;
+    c.style.left = `${direita ? x + 16 : esquerda ? x - 16 - w : Math.max(8, (window.innerWidth - w) / 2)}px`;
+    c.style.top = `${Math.max(8, Math.min(y + 16, window.innerHeight - 8 - h))}px`;
+    c.style.visibility = "visible";
+  }, [x, y, titulo, colunas]);
+  return createPortal(
+    <div ref={ref} className="tip" style={{ left: 0, top: 0, visibility: "hidden", maxWidth: "none", background: "var(--surface)" }} role="tooltip">
+      <div ref={miolo} style={{ width: colunas * LARGURA_COLUNA }}>
+        <p className="tip-t"><span>{titulo}</span></p>
+        <ListaDesvios pessoas={pessoas} colunas={colunas} />
+      </div>
     </div>,
     document.body,
   );
@@ -153,12 +167,16 @@ export default function Aderencia() {
   const [mostrar, setMostrar] = useState(PASSO);
   useEffect(() => { setMostrar(PASSO); }, [base, gerencia, coord, status, modo, res, busca]);
   const [tip, setTip] = useState<(Detalhe & { x: number; y: number }) | null>(null);
+  const [aberto, setAberto] = useState<Detalhe | null>(null);
   /** Eventos de mouse, toque e teclado que abrem o cartão de uma barra. */
   const dica = (titulo: string, linhas: () => Linha[], tipo?: Evento["tipo"]) => {
     const abrir = (x: number, y: number) => setTip({ titulo, pessoas: envolvidos(linhas(), tipo), x, y });
     const mouse = (e: MouseEvent) => abrir(e.clientX, e.clientY);
     return {
-      onMouseEnter: mouse, onMouseMove: mouse, onClick: mouse, onMouseLeave: () => setTip(null),
+      onMouseEnter: mouse, onMouseMove: mouse, onMouseLeave: () => setTip(null),
+      // clique ou toque: a mesma lista numa janela com rolagem (telas pequenas)
+      onClick: () => { setTip(null); setAberto({ titulo, pessoas: envolvidos(linhas(), tipo) }); },
+      onKeyDown: (e: { key: string }) => { if (e.key === "Enter") { setTip(null); setAberto({ titulo, pessoas: envolvidos(linhas(), tipo) }); } },
       onFocus: (e: { currentTarget: HTMLElement }) => { const r = e.currentTarget.getBoundingClientRect(); abrir(r.left + 24, r.bottom - 8); },
       onBlur: () => setTip(null),
     };
@@ -383,7 +401,13 @@ export default function Aderencia() {
           </p>
         </>
       )}
-      {tip && <CartaoDesvios {...tip} />}
+      {tip && !aberto && <CartaoDesvios {...tip} />}
+      {aberto && createPortal(
+        <Modal titulo={aberto.titulo} largo onFechar={() => setAberto(null)}>
+          <ListaDesvios pessoas={aberto.pessoas} colunas={window.innerWidth >= 640 ? 2 : 1} />
+        </Modal>,
+        document.body,
+      )}
     </section>
   );
 }
