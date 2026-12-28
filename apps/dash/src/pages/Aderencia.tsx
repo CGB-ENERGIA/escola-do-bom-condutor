@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { createPortal } from "react-dom";
 import type { RegistroAderencia } from "@ebc/shared";
 import { CabecalhoPagina } from "../components/Layout";
 import { Painel, fmt } from "../components/Graficos";
@@ -13,7 +14,10 @@ type Linha = RegistroAderencia & {
   /** false = sem janela de comparação (modo "janela igual"). */
   valida: boolean;
   sinA: number; sinD: number; excA: number; excD: number; antes: number; depois: number; noDia: number; resultado: Resultado;
+  /** Desvios contados (dentro do período comparado), cada um de um lado do marco. */
+  eventos: Evento[];
 };
+type Evento = RegistroAderencia["detalhes"][number] & { lado: "antes" | "depois" };
 
 const sel = "inp !py-2.5 !text-sm";
 const PASSO = 100;
@@ -43,7 +47,11 @@ function comparar(r: RegistroAderencia, modo: Modo, inicio: string | null, fim: 
   const [sinA, sinD, n1] = conta(r.sinistros), [excA, excD, n2] = conta(r.excessos);
   const antes = valida ? sinA + excA : 0, depois = valida ? sinD + excD : 0;
   const resultado: Resultado = antes === 0 && depois === 0 ? "sem" : depois < antes ? "melhorou" : depois > antes ? "piorou" : "manteve";
-  return { valida, sinA: valida ? sinA : 0, sinD: valida ? sinD : 0, excA: valida ? excA : 0, excD: valida ? excD : 0, antes, depois, noDia: n1 + n2, resultado };
+  const eventos: Evento[] = valida ? r.detalhes.flatMap((e): Evento[] => {
+    const v = dia(e.data);
+    return v < m && v >= de ? [{ ...e, lado: "antes" }] : v > m && v <= ate ? [{ ...e, lado: "depois" }] : [];
+  }) : [];
+  return { eventos, valida, sinA: valida ? sinA : 0, sinD: valida ? sinD : 0, excA: valida ? excA : 0, excD: valida ? excD : 0, antes, depois, noDia: n1 + n2, resultado };
 }
 
 const reducao = (antes: number, depois: number) => (antes > 0 ? ((antes - depois) / antes) * 100 : null);
@@ -56,8 +64,60 @@ function Variacao({ antes, depois }: { antes: number; depois: number }) {
   return <span className="text-xs font-bold" style={{ color: r > 0 ? "var(--p)" : "var(--d)", fontVariantNumeric: "tabular-nums" }}>{r > 0 ? "▼" : "▲"} {fmt(Math.abs(r), 0)}%</span>;
 }
 
+type Detalhe = { titulo: string; pessoas: { nome: string; base: string; marco: string; eventos: Evento[] }[] };
+const MAX_LINHAS = 10;
+
+/** Cartão ao passar o mouse (ou tocar): quais foram os desvios e de quem. */
+function CartaoDesvios({ x, y, titulo, pessoas }: Detalhe & { x: number; y: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: x + 16, top: y + 16 });
+  useLayoutEffect(() => {
+    const c = ref.current!, w = c.offsetWidth, h = c.offsetHeight;
+    setPos({
+      left: x + 16 + w > window.innerWidth - 8 ? Math.max(8, x - 16 - w) : x + 16,
+      top: y + 16 + h > window.innerHeight - 8 ? Math.max(8, window.innerHeight - 8 - h) : y + 16,
+    });
+  }, [x, y, titulo]);
+  const total = pessoas.reduce((s, p) => s + p.eventos.length, 0);
+  let restam = MAX_LINHAS;
+  const vis = pessoas.map((p) => { const evs = p.eventos.slice(0, Math.max(0, restam)); restam -= evs.length; return { ...p, evs }; }).filter((p) => p.evs.length);
+  const ocultos = total - vis.reduce((s, p) => s + p.evs.length, 0);
+  return createPortal(
+    <div ref={ref} className="tip" style={{ ...pos, maxWidth: "min(24rem, calc(100vw - 16px))" }} role="tooltip">
+      <p className="tip-t"><span>{titulo}</span></p>
+      {total === 0 ? <p className="faint text-xs">Nenhum desvio registrado.</p> : (
+        <ul className="space-y-2">
+          {vis.map((p) => (
+            <li key={p.nome} className="text-xs">
+              <p className="font-bold">{p.nome}</p>
+              <p className="faint">{p.base} · Escola em {brData(p.marco)}</p>
+              {p.evs.map((e, i) => (
+                <p key={i} className="mt-0.5 flex gap-1.5">
+                  <i className="mt-1 inline-block h-2 w-2 flex-none rounded-full" style={{ background: e.lado === "antes" ? COR_ANTES : COR_DEPOIS }} />
+                  <span><strong>{e.lado === "antes" ? "Antes" : "Depois"} · {brData(e.data)}</strong> — {e.tipo === "sinistro" ? "Sinistro" : "Excesso de velocidade"}: {e.texto}</span>
+                </p>
+              ))}
+            </li>
+          ))}
+        </ul>
+      )}
+      {ocultos > 0 && <p className="faint mt-2 text-xs">+ {ocultos} desvio(s). Veja os nomes na lista de colaboradores.</p>}
+    </div>,
+    document.body,
+  );
+}
+
+/** Junta, por colaborador, os desvios do tipo pedido; quem teve desvio depois da Escola vem primeiro. */
+function envolvidos(linhas: Linha[], tipo?: Evento["tipo"]): Detalhe["pessoas"] {
+  return linhas.map((l) => ({
+    nome: l.nome, base: l.baseK, marco: l.marco,
+    eventos: l.eventos.filter((e) => !tipo || e.tipo === tipo).sort((a, b) => b.data.localeCompare(a.data)),
+  })).filter((p) => p.eventos.length)
+    .sort((a, b) => Number(b.eventos.some((e) => e.lado === "depois")) - Number(a.eventos.some((e) => e.lado === "depois")) || b.eventos.length - a.eventos.length || a.nome.localeCompare(b.nome));
+}
+
 /** Duas barras: antes e depois, na mesma escala. */
-function Par({ antes, depois, max, rotulo, sub, colunaRot = "9rem" }: { antes: number; depois: number; max: number; rotulo: string; sub?: string; colunaRot?: string }) {
+function Par({ antes, depois, max, rotulo, sub, colunaRot = "9rem", ...mouse }: { antes: number; depois: number; max: number; rotulo: string; sub?: string; colunaRot?: string } & React.HTMLAttributes<HTMLDivElement>) {
   const barra = (v: number, cor: string, txt: string) => (
     <div className="flex items-center gap-2">
       <span className="block h-3.5 rounded-sm" style={{ width: `${(v / Math.max(max, 1)) * 100}%`, minWidth: v ? 3 : 0, background: cor }} />
@@ -65,7 +125,7 @@ function Par({ antes, depois, max, rotulo, sub, colunaRot = "9rem" }: { antes: n
     </div>
   );
   return (
-    <div className="grid items-center gap-3 py-1.5" style={{ gridTemplateColumns: `${colunaRot} minmax(0,1fr) 4.5rem` }}>
+    <div {...mouse} tabIndex={0} className="grid cursor-help items-center gap-3 rounded-md py-1.5" style={{ gridTemplateColumns: `${colunaRot} minmax(0,1fr) 4.5rem` }}>
       <div className="text-sm font-semibold">{rotulo}{sub && <span className="faint block text-[0.7rem] font-normal">{sub}</span>}</div>
       <div className="space-y-1">{barra(antes, COR_ANTES, "antes")}{barra(depois, COR_DEPOIS, "depois")}</div>
       <div className="text-right"><Variacao antes={antes} depois={depois} /></div>
@@ -92,6 +152,17 @@ export default function Aderencia() {
   const [busca, setBusca] = useState("");
   const [mostrar, setMostrar] = useState(PASSO);
   useEffect(() => { setMostrar(PASSO); }, [base, gerencia, coord, status, modo, res, busca]);
+  const [tip, setTip] = useState<(Detalhe & { x: number; y: number }) | null>(null);
+  /** Eventos de mouse, toque e teclado que abrem o cartão de uma barra. */
+  const dica = (titulo: string, linhas: () => Linha[], tipo?: Evento["tipo"]) => {
+    const abrir = (x: number, y: number) => setTip({ titulo, pessoas: envolvidos(linhas(), tipo), x, y });
+    const mouse = (e: MouseEvent) => abrir(e.clientX, e.clientY);
+    return {
+      onMouseEnter: mouse, onMouseMove: mouse, onClick: mouse, onMouseLeave: () => setTip(null),
+      onFocus: (e: { currentTarget: HTMLElement }) => { const r = e.currentTarget.getBoundingClientRect(); abrir(r.left + 24, r.bottom - 8); },
+      onBlur: () => setTip(null),
+    };
+  };
 
   const todas: Linha[] = useMemo(() => {
     if (!dados) return [];
@@ -215,12 +286,12 @@ export default function Aderencia() {
           <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
             <Painel titulo="Antes x depois da Escola — global">
               <Legenda />
-              <Par rotulo="Sinistros de trânsito" antes={tot.sinA} depois={tot.sinD} max={maxGlobal} />
+              <Par {...dica("Sinistros de trânsito", () => analisadas, "sinistro")} rotulo="Sinistros de trânsito" antes={tot.sinA} depois={tot.sinD} max={maxGlobal} />
               {temExc
-                ? <Par rotulo="Excesso de velocidade" antes={tot.excA} depois={tot.excD} max={maxGlobal} />
+                ? <Par {...dica("Excesso de velocidade", () => analisadas, "excesso")} rotulo="Excesso de velocidade" antes={tot.excA} depois={tot.excD} max={maxGlobal} />
                 : <p className="faint py-2 text-xs">Excesso de velocidade: aguardando a planilha (entra aqui e no total assim que for importada).</p>}
               <div className="mt-1 border-t pt-1" style={{ borderColor: "var(--border)" }}>
-                <Par rotulo="Total de desvios" sub={temExc ? "sinistros + excesso" : "só sinistros, por enquanto"} antes={tot.antes} depois={tot.depois} max={maxGlobal} />
+                <Par {...dica("Total de desvios", () => analisadas)} rotulo="Total de desvios" sub={temExc ? "sinistros + excesso" : "só sinistros, por enquanto"} antes={tot.antes} depois={tot.depois} max={maxGlobal} />
               </div>
             </Painel>
 
@@ -258,7 +329,7 @@ export default function Aderencia() {
             {porMes.length === 0 ? <p className="faint grid min-h-[6rem] place-items-center text-sm">Sem dados para os filtros.</p> : (
               <>
                 <Legenda />
-                {porMes.map(([m, v]) => <Par key={m} rotulo={rotuloMes(m)} sub={`${v.colabs} colaborador${v.colabs === 1 ? "" : "es"}`} antes={v.antes} depois={v.depois} max={maxMes} colunaRot="7.5rem" />)}
+                {porMes.map(([m, v]) => <Par key={m} {...dica(`Participaram em ${rotuloMes(m)}`, () => analisadas.filter((l) => l.marco.startsWith(m)))} rotulo={rotuloMes(m)} sub={`${v.colabs} colaborador${v.colabs === 1 ? "" : "es"}`} antes={v.antes} depois={v.depois} max={maxMes} colunaRot="7.5rem" />)}
               </>
             )}
           </Painel>
@@ -312,6 +383,7 @@ export default function Aderencia() {
           </p>
         </>
       )}
+      {tip && <CartaoDesvios {...tip} />}
     </section>
   );
 }

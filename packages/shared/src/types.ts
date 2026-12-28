@@ -378,6 +378,8 @@ export type RegistroAderencia = {
   sinistros: string[];
   /** AAAA-MM-DD de cada excesso de velocidade (planilha ainda não importada: vem vazio). */
   excessos: string[];
+  /** O que foi cada desvio, para o cartão de detalhes. */
+  detalhes: { data: string; tipo: "sinistro" | "excesso"; texto: string }[];
 };
 export type AderenciaRes = {
   registros: RegistroAderencia[];

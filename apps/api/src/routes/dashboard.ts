@@ -575,14 +575,15 @@ export function dashboardRoutes(repo: Repository) {
     let todos: Awaited<ReturnType<Repository["listarSinistros"]>> = [];
     try { todos = await repo.listarSinistros(); }
     catch (e) { if (!(e instanceof Error && e.message.includes("Tabela não encontrada"))) throw e; }
-    const sin = new Map<string, string[]>();
-    for (const s of todos.filter(ehTransito)) if (s.colaboradorId) (sin.get(s.colaboradorId) ?? sin.set(s.colaboradorId, []).get(s.colaboradorId)!).push(s.data.slice(0, 10));
+    const sin = new Map<string, RegistroAderencia["detalhes"]>();
+    for (const s of todos.filter(ehTransito)) if (s.colaboradorId) (sin.get(s.colaboradorId) ?? sin.set(s.colaboradorId, []).get(s.colaboradorId)!)
+      .push({ data: s.data.slice(0, 10), tipo: "sinistro", texto: [s.definicao ?? "Sinistro de trânsito", s.envolvidos && `envolvidos: ${s.envolvidos.toLowerCase()}`, s.gravidade && `gravidade: ${s.gravidade.toLowerCase()}`].filter(Boolean).join(" · ") });
 
     const registros: RegistroAderencia[] = (await repo.listarColaboradores())
       .filter((x) => x.situacao !== "TESTE" && x.base !== "TESTE" && x.gerencia !== "TESTE" && marcos.has(x.id))
       .map((x) => ({
         colaboradorId: x.id, nome: x.nome, matricula: x.matricula, base: x.base, gerencia: x.gerencia, coordenador: x.gerente ?? null, situacaoColab: x.situacao ?? "ATIVO",
-        marco: marcos.get(x.id)!, sinistros: (sin.get(x.id) ?? []).sort(), excessos: [],
+        marco: marcos.get(x.id)!, sinistros: (sin.get(x.id) ?? []).map((d) => d.data).sort(), excessos: [], detalhes: (sin.get(x.id) ?? []).sort((a, b) => a.data.localeCompare(b.data)),
       }))
       .sort((a, b) => a.nome.localeCompare(b.nome));
     const datas = todos.filter(ehTransito).map((s) => s.data.slice(0, 10)).sort();
