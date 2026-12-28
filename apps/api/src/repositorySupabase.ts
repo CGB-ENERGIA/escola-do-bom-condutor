@@ -1,7 +1,9 @@
 import type { AvaliacaoPratica, Categoria, Colaborador, Evidencia, Sinistro, Tentativa } from "@ebc/shared";
+import { converterRegistros, type RegistroGestao } from "./sinistros";
 import { MemoryRepository, buscarEm, type Repository, type UsuarioReg } from "./repository";
 import { avaliacoesPraticasHistorico, colaboradores } from "./seed";
 
+const chaveEquipe = (p: string) => p.normalize("NFD").replace(/\p{M}/gu, "").toUpperCase().replace(/[^A-Z0-9 ]/g, "").replace(/\s+/g, " ").trim();
 const PAGINA = 1000; // limite padrão de linhas por resposta do Supabase
 
 /**
@@ -13,6 +15,7 @@ export class SupabaseRepository implements Repository {
   private base = new MemoryRepository(); // questões (dados estáticos)
   private pronto?: Promise<void>;
   private cache?: { em: number; lista: Colaborador[] };
+  private cacheSin?: { em: number; lista: Sinistro[] };
   private url: string;
 
   constructor(url: string, private chave: string) {
@@ -131,12 +134,31 @@ export class SupabaseRepository implements Repository {
   async salvarUsuario(u: UsuarioReg) { await this.gravar("usuarios", [{ id: u.id, dados: u }]); }
   excluirUsuario(id: string) { return this.apagar("usuarios", id); }
 
+  /**
+   * Sinistros vêm do sistema Gestão de Sinistro (tabela `registros`, mesmo projeto Supabase): cada novo registro lá entra aqui sozinho,
+   * com atraso de no máximo 1 minuto (cache). Sem a tabela ou sem registros, cai para a planilha importada (tabela `sinistros`).
+   */
   async listarSinistros() {
-    return (await this.ler<{ dados: Sinistro }>("sinistros", "dados")).map((r) => r.dados);
+    if (this.cacheSin && Date.now() - this.cacheSin.em < 60_000) return this.cacheSin.lista;
+    let lista: Sinistro[] | undefined;
+    try {
+      const regs = await this.ler<RegistroGestao>("registros",
+        "id,categoria,data,hora,colaborador,prefixo,processo,base,cidade,supervisor,tipo,caracteristica,definicao,envolvidos,gravidade,lesao", "&categoria=eq.acidente");
+      if (regs.length) {
+        const coord = new Map<string, string>();
+        try { for (const e of await this.ler<{ prefixo: string; coordenador: string }>("equipes", "prefixo,coordenador", "")) if (e.coordenador) coord.set(chaveEquipe(e.prefixo), e.coordenador); }
+        catch { /* sem cadastro de equipes: usa o supervisor do registro */ }
+        lista = converterRegistros(regs, await this.todos(), coord);
+      }
+    } catch (e) { console.warn("Gestão de Sinistro indisponível, usando a planilha importada:", e instanceof Error ? e.message : e); }
+    lista ??= (await this.ler<{ dados: Sinistro }>("sinistros", "dados")).map((r) => r.dados);
+    this.cacheSin = { em: Date.now(), lista };
+    return lista;
   }
   async substituirSinistros(lista: Sinistro[]) {
     const antes = await this.ler<{ id: string }>("sinistros", "id");
     for (let i = 0; i < lista.length; i += 200) await this.gravar("sinistros", lista.slice(i, i + 200).map((s) => ({ id: s.id, dados: s })));
+    this.cacheSin = undefined;
     const nova = new Set(lista.map((s) => s.id));
     const sobrando = antes.map((x) => x.id).filter((id) => !nova.has(id));
     for (let i = 0; i < sobrando.length; i += 50)

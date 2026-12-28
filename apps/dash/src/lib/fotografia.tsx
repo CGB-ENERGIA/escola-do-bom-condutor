@@ -24,11 +24,17 @@ export type FotoPainel =
   | { titulo: string; tipo: "barras"; itens: Valor[] }
   | { titulo: string; tipo: "duplas"; itens: Dupla[] }
   | { titulo: string; tipo: "lista"; itens: Valor[]; cor?: Cor; max?: number }
-  | { titulo: string; tipo: "rosca"; pct: number; legenda: { rotulo: string; valor: number; cor: Cor }[] };
+  | { titulo: string; tipo: "rosca"; pct: number; legenda: { rotulo: string; valor: number; cor: Cor }[] }
+  /** Antes x depois da Escola: duas barras por linha e a variação. */
+  | { titulo: string; tipo: "pares"; itens: { rotulo: string; sub?: string; antes: number; depois: number }[] }
+  /** Uma barra dividida em partes, com a contagem e o % de cada uma. */
+  | { titulo: string; tipo: "empilhada"; partes: { rotulo: string; valor: number; cor: Cor | "neutro" }[] };
 export type FotoDados = {
   titulo: string; destaque: string; filtros: string; kpis: FotoKpi[];
   /** Um item por slide; cada slide tem até 6 gráficos (3 colunas × 2 linhas). */
   paginas: FotoPainel[][];
+  /** Colunas da grade de gráficos (padrão 3). */
+  colunas?: 2 | 3;
   /** Nome do arquivo sem extensão. */
   arquivo: string;
 };
@@ -114,6 +120,68 @@ function lista(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h
   if (corta) texto(ctx, `+ ${itens.length - vis.length} que não couberam no slide`, x, y + passo * vis.length + passo / 2 + 6, 16, COR.suave, 600);
 }
 
+/** "▼ 89%" (verde, caiu) ou "▲ 20%" (vermelho, subiu). */
+function variacaoTxt(antes: number, depois: number): { t: string; cor: string } {
+  if (antes <= 0) return { t: depois > 0 ? "novos" : "—", cor: COR.suave };
+  const r = ((antes - depois) / antes) * 100;
+  if (Math.round(r) === 0) return { t: "= 0%", cor: COR.suave };
+  return { t: `${r > 0 ? "▼" : "▲"} ${Math.abs(Math.round(r))}%`, cor: r > 0 ? COR.verde : COR.vermelho };
+}
+
+/** Linhas com duas barras horizontais (antes em âmbar, depois em verde) na mesma escala. */
+function pares(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, itens: { rotulo: string; sub?: string; antes: number; depois: number }[]) {
+  if (!itens.length) return vazio(ctx, x, y, w, h);
+  const hLeg = 34, area = h - hLeg;
+  const cabem = Math.max(1, Math.floor(area / 52));
+  const corta = itens.length > cabem;
+  const vis = corta ? itens.slice(0, cabem - 1) : itens;
+  const passo = Math.min(150, area / (vis.length + (corta ? 1 : 0)));
+  const max = Math.max(...itens.flatMap((i) => [i.antes, i.depois]), 1);
+  const wRot = Math.min(w * 0.3, 340), wVar = 110, wBar = w - wRot - wVar - 70, bh = Math.min(30, Math.max(8, passo * 0.2));
+  vis.forEach((it, i) => {
+    const cy = y + passo * i + passo / 2;
+    texto(ctx, caber(ctx, it.rotulo, 22, 700, wRot - 10), x, cy + (it.sub ? 0 : 8), 22, COR.texto, 700);
+    if (it.sub) texto(ctx, caber(ctx, it.sub, 16, 500, wRot - 10), x, cy + 22, 16, COR.suave, 500);
+    ([[it.antes, COR.ambar, cy - bh - 2], [it.depois, COR.verde, cy + 2]] as const).forEach(([v, cor, by]) => {
+      const bw = v ? Math.max(6, (v / max) * wBar) : 0;
+      if (bw) { ctx.fillStyle = cor; retangulo(ctx, x + wRot, by, bw, bh, Math.min(5, bh / 2)); ctx.fill(); }
+      texto(ctx, num(v), x + wRot + bw + 10, by + bh - 3, 18, COR.texto, 800);
+    });
+    const v = variacaoTxt(it.antes, it.depois);
+    texto(ctx, v.t, x + w, cy + 8, 24, v.cor, 800, "right");
+  });
+  if (corta) texto(ctx, `+ ${itens.length - vis.length} que não couberam no slide`, x, y + passo * vis.length + passo / 2 + 6, 16, COR.suave, 600);
+  const ly = y + h - 4;
+  ctx.fillStyle = COR.ambar; ctx.beginPath(); ctx.arc(x + 8, ly - 6, 7, 0, 7); ctx.fill();
+  texto(ctx, "Antes da Escola", x + 24, ly, 20, COR.suave, 600);
+  ctx.fillStyle = COR.verde; ctx.beginPath(); ctx.arc(x + 238, ly - 6, 7, 0, 7); ctx.fill();
+  texto(ctx, "Depois da Escola", x + 254, ly, 20, COR.suave, 600);
+}
+
+/** Barra única dividida em partes + legenda com contagem e %. */
+function empilhada(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, partes: { rotulo: string; valor: number; cor: Cor | "neutro" }[]) {
+  const total = partes.reduce((s, p) => s + p.valor, 0);
+  if (!total) return vazio(ctx, x, y, w, h);
+  const cor = (c: Cor | "neutro") => (c === "neutro" ? COR.borda : COR[c]);
+  const bh = 84, by = y + 18;
+  let px = x;
+  partes.forEach((p) => {
+    if (!p.valor) return;
+    const pw = (p.valor / total) * w;
+    ctx.fillStyle = cor(p.cor); ctx.fillRect(px, by, pw, bh);
+    if (pw > 44) texto(ctx, String(p.valor), px + pw / 2, by + bh / 2 + 9, 26, p.cor === "neutro" ? COR.suave : "#06140f", 800, "center");
+    px += pw;
+  });
+  const passo = Math.min(96, (h - bh - 50) / partes.length);
+  partes.forEach((p, i) => {
+    const cy = by + bh + 44 + passo * i;
+    ctx.fillStyle = cor(p.cor); retangulo(ctx, x, cy - 20, 22, 22, 5); ctx.fill();
+    texto(ctx, p.rotulo, x + 38, cy, 26, COR.texto, 600);
+    texto(ctx, String(p.valor), x + w - 120, cy, 28, COR.texto, 800, "right");
+    texto(ctx, `${num((p.valor / total) * 100)}%`, x + w, cy, 22, COR.suave, 600, "right");
+  });
+}
+
 function rosca(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, pct: number, legenda: { rotulo: string; valor: number; cor: Cor }[]) {
   const r = Math.min(h / 2 - 18, 100), cx = x + w / 2 - 110, cy = y + h / 2;
   ctx.lineWidth = r * 0.28;
@@ -158,17 +226,20 @@ export function desenharSlide(d: FotoDados, pagina: number, tema: Tema = "escuro
 
   // grade de gráficos: 3 colunas; se a última linha ficar incompleta, o último ocupa o espaço que sobra
   const paineis = (d.paginas[pagina] ?? []).slice(0, 6);
-  const linhas = Math.max(1, Math.ceil(paineis.length / 3));
-  const gy = 278, gh = 748, ph = (gh - (linhas - 1) * 20) / linhas, pw = (L - 96 - 2 * 20) / 3;
+  const nc = d.colunas ?? 3;
+  const linhas = Math.max(1, Math.ceil(paineis.length / nc));
+  const gy = 278, gh = 748, ph = (gh - (linhas - 1) * 20) / linhas, pw = (L - 96 - (nc - 1) * 20) / nc;
   paineis.forEach((p, i) => {
-    const col = i % 3, x = 48 + col * (pw + 20), y = gy + Math.floor(i / 3) * (ph + 20);
-    const span = i === paineis.length - 1 ? 3 - col : 1;
+    const col = i % nc, x = 48 + col * (pw + 20), y = gy + Math.floor(i / nc) * (ph + 20);
+    const span = i === paineis.length - 1 ? nc - col : 1;
     const w = pw * span + 20 * (span - 1);
     painel(ctx, x, y, w, ph, p.titulo);
     const cx = x + 22, cy = y + 56, cw = w - 44, ch = ph - 72;
     if (p.tipo === "barras") barras(ctx, cx, cy, cw, ch, p.itens);
     else if (p.tipo === "duplas") barrasDuplas(ctx, cx, cy, cw, ch, p.itens);
     else if (p.tipo === "lista") lista(ctx, cx, cy, cw, ch, p.itens, p.cor, p.max);
+    else if (p.tipo === "pares") pares(ctx, cx, cy, cw, ch, p.itens);
+    else if (p.tipo === "empilhada") empilhada(ctx, cx, cy, cw, ch, p.partes);
     else rosca(ctx, cx, cy, cw, ch, p.pct, p.legenda);
   });
 

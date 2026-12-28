@@ -85,6 +85,30 @@ export function converterSinistros(tabela: Tabela, base: Colaborador[]) {
   return { lista, ignorados, linhas: tabela.length - 1 };
 }
 
+/** Linha da tabela `registros` do sistema Gestão de Sinistro (mesmo projeto Supabase). */
+export type RegistroGestao = {
+  id: string; categoria: string; data: string; hora: string | null; colaborador: string; prefixo: string | null; processo: string | null; base: string | null;
+  cidade: string | null; supervisor: string | null; tipo: string | null; caracteristica: string | null; definicao: string | null; envolvidos: string | null;
+  gravidade: string | null; lesao: string | null;
+};
+
+/**
+ * Converte os registros de acidente do Gestão de Sinistro no formato de sinistro do painel, ligando cada nome a um colaborador da base.
+ * Gerência = "processo" do registro; coordenador vem do cadastro de equipes (pelo prefixo) ou, na falta, do supervisor.
+ */
+export function converterRegistros(regs: RegistroGestao[], base: Colaborador[], coordPorPrefixo: Map<string, string>): Sinistro[] {
+  return regs.filter((r) => r.categoria === "acidente" && r.colaborador?.trim() && /^\d{4}-\d{2}-\d{2}/.test(r.data)).map((r) => {
+    const b = siglaBase(texto(r.base)); const g = texto(r.processo)?.toUpperCase() ?? null;
+    const v = vincular(base, r.colaborador, b, g);
+    const prefixo = texto(r.prefixo);
+    return {
+      id: `g-${r.id}`, data: r.data.slice(0, 10), hora: texto(r.hora)?.slice(0, 5) ?? "", nome: normNome(r.colaborador), colaboradorId: v.id, vinculo: v.vinculo,
+      base: b, gerencia: g, cidade: texto(r.cidade), coordenador: (prefixo && coordPorPrefixo.get(chave(prefixo))) || texto(r.supervisor), prefixo,
+      tipo: texto(r.tipo) ?? "", caracteristica: texto(r.caracteristica), definicao: texto(r.definicao), envolvidos: texto(r.envolvidos), gravidade: texto(r.gravidade), lesao: texto(r.lesao),
+    } satisfies Sinistro;
+  });
+}
+
 export const ehTransito = (s: Sinistro) => /TRANSITO/.test(chave(s.tipo));
 
 /** Prévia/aplicação da importação: a planilha passa a ser a lista de sinistros (cada exportação traz o ano todo). */

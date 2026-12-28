@@ -3,6 +3,7 @@ import type { RegistroAderencia } from "@ebc/shared";
 import { CabecalhoPagina } from "../components/Layout";
 import { Painel, fmt } from "../components/Graficos";
 import { api, useAtualizacao } from "../lib/api";
+import { BotaoFotografia, type FotoPainel } from "../lib/fotografia";
 import { Indicadores, SEM, ordenarStatus, rotuloStatus, siglaBase } from "../lib/filtros";
 
 type Modo = "total" | "igual";
@@ -133,9 +134,39 @@ export default function Aderencia() {
   const red = (a: number, d: number) => { const r = reducao(a, d); return r === null ? "—" : r >= 0 ? `${fmt(r, 0)}%` : `+${fmt(-r, 0)}%`; };
   const corRed = (a: number, d: number) => { const r = reducao(a, d); return r === null ? "var(--fg-muted)" : r > 0 ? "var(--p)" : r < 0 ? "var(--d)" : "var(--w)"; };
 
+  const corFoto = (a: number, d: number) => ((reducao(a, d) ?? 0) >= 0 ? "verde" : "vermelho") as "verde" | "vermelho";
+  /** Slides 16:9 (duas colunas): resumo global e resultado; depois os desvios por mês de participação. */
+  const montarFoto = () => {
+    const partes = [base && `Base ${base}`, gerencia && `Gerência ${gerencia}`, coord && `Coordenador ${coord}`, status && `Colaborador ${rotuloStatus(status).toLowerCase()}`].filter(Boolean) as string[];
+    partes.push(modo === "igual" ? "Janelas iguais antes e depois" : "Todo o período registrado");
+    const global: FotoPainel = { titulo: "Antes x depois da Escola — global", tipo: "pares", itens: [
+      { rotulo: "Sinistros", sub: "de trânsito", antes: tot.sinA, depois: tot.sinD },
+      ...(temExc ? [{ rotulo: "Excesso de velocidade", antes: tot.excA, depois: tot.excD }] : []),
+      { rotulo: "Total de desvios", sub: temExc ? "sinistros + excesso" : "só sinistros, por enquanto", antes: tot.antes, depois: tot.depois },
+    ] };
+    const resultado: FotoPainel = { titulo: "Resultado por colaborador", tipo: "empilhada", partes: [
+      { rotulo: "Melhorou", valor: contagem("melhorou"), cor: "verde" }, { rotulo: "Manteve", valor: contagem("manteve"), cor: "ambar" },
+      { rotulo: "Piorou", valor: contagem("piorou"), cor: "vermelho" }, { rotulo: "Sem ocorrências", valor: contagem("sem"), cor: "neutro" },
+    ] };
+    const meses: FotoPainel = { titulo: "Desvios antes x depois, por mês de participação na Escola", tipo: "pares",
+      itens: porMes.map(([m, v]) => ({ rotulo: rotuloMes(m), sub: `${v.colabs} colaborador${v.colabs === 1 ? "" : "es"}`, antes: v.antes, depois: v.depois })) };
+    return {
+      titulo: "Indicadores de", destaque: "aderência", filtros: `Só quem passou pela Escola do Bom Condutor · ${partes.join(" · ")}`,
+      kpis: [
+        { rot: "Colaboradores analisados", val: String(analisadas.length), cor: "azul" as const },
+        { rot: `Sinistros — redução (${tot.sinA} → ${tot.sinD})`, val: red(tot.sinA, tot.sinD), cor: corFoto(tot.sinA, tot.sinD) },
+        { rot: "Excesso de velocidade", val: temExc ? red(tot.excA, tot.excD) : "Aguardando", cor: "suave" as const },
+        { rot: `Redução global (${tot.antes} → ${tot.depois})`, val: red(tot.antes, tot.depois), cor: corFoto(tot.antes, tot.depois) },
+      ],
+      paginas: [[global, resultado], [meses]], colunas: 2 as const, arquivo: "fotografia-aderencia",
+    };
+  };
+
   return (
     <section className="space-y-5">
-      <CabecalhoPagina titulo="Indicadores de" destaque="aderência" sub="Desvios antes x depois da Escola do Bom Condutor, só de quem já passou por ela." atualizadoEm={atualizadoEm} />
+      <CabecalhoPagina titulo="Indicadores de" destaque="aderência" sub="Desvios antes x depois da Escola do Bom Condutor, só de quem já passou por ela." atualizadoEm={atualizadoEm}>
+        {dados && dados.temSinistros && analisadas.length > 0 && <BotaoFotografia montar={montarFoto} />}
+      </CabecalhoPagina>
 
       <div className="card au d1 p-4 sm:p-5">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
