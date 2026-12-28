@@ -93,7 +93,7 @@ function ListaDesvios({ pessoas, colunas, alvo }: { pessoas: Detalhe["pessoas"];
                     <p className="font-bold">{p.nome}</p>
                     <p className="faint">{p.base} · participou em {brData(p.marco)}</p>
                     {p.eventos.map((e, n) => (
-                      <p key={n} className="mt-0.5"><strong>{brData(e.data)}</strong> — {e.tipo === "sinistro" ? "" : "Excesso de velocidade: "}{e.texto.replace("envolvidos: ", "").replace("gravidade: ", "")}</p>
+                      <p key={n} className="mt-0.5"><strong>{brData(e.data)}</strong> — {e.tipo === "sinistro" ? "Sinistro: " : "Excesso de velocidade: "}{e.texto.replace("envolvidos: ", "").replace("gravidade: ", "")}</p>
                     ))}
                   </li>
                 ))}
@@ -143,6 +143,13 @@ function CartaoDesvios({ x, y, titulo, pessoas, alvo }: Detalhe & { x: number; y
     </div>,
     document.body,
   );
+}
+
+/** "1 sinistro · 2 excessos de velocidade" (o título do cartão na lista). */
+function resumoDesvios(l: Linha) {
+  const n = (t: Evento["tipo"]) => l.eventos.filter((e) => e.tipo === t).length;
+  const s = n("sinistro"), x = n("excesso");
+  return [s && `${s} sinistro${s === 1 ? "" : "s"}`, x && `${x} excesso${x === 1 ? "" : "s"} de velocidade`].filter(Boolean).join(" · ") || "Sem desvios";
 }
 
 /** Junta, por colaborador, os desvios do tipo pedido; quem teve desvio depois da Escola vem primeiro. */
@@ -452,7 +459,7 @@ export default function Aderencia() {
                   <thead><tr><th>Colaborador</th><th>Base</th><th>Gerência</th><th>Coordenador</th><th>Participou em</th><th className="text-right">Antes</th><th className="text-right">Depois</th><th>Resultado</th></tr></thead>
                   <tbody>
                     {visiveis.slice(0, mostrar).map((l) => (
-                      <tr key={l.colaboradorId}>
+                      <tr key={l.colaboradorId} {...dica(resumoDesvios(l), () => [l])} tabIndex={0} className="cursor-help">
                         <td style={{ minWidth: "14rem" }}><span className="font-semibold">{l.nome}</span><span className="faint block text-xs">Mat. {l.matricula ?? l.colaboradorId}</span></td>
                         <td className="whitespace-nowrap font-semibold">{l.baseK}</td>
                         <td className="whitespace-nowrap">{l.gerK}</td>
