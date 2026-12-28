@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
-import type { ImportacaoExcessosRes, RegistroAderencia } from "@ebc/shared";
+import { PROGRAMAS, type ImportacaoExcessosRes, type Programa, type RegistroAderencia } from "@ebc/shared";
 import { CabecalhoPagina } from "../components/Layout";
 import { Painel, fmt } from "../components/Graficos";
 import { api, sessao, useAtualizacao } from "../lib/api";
@@ -11,6 +11,8 @@ import { Indicadores, SEM, ordenarStatus, rotuloStatus, siglaBase } from "../lib
 type Modo = "total" | "igual";
 type Resultado = "melhorou" | "manteve" | "piorou" | "sem";
 type Linha = RegistroAderencia & {
+  /** Data da primeira participação no programa filtrado. */
+  marco: string;
   baseK: string; gerK: string; coordK: string; statusK: string;
   /** false = sem janela de comparação (modo "janela igual"). */
   valida: boolean;
@@ -32,8 +34,8 @@ const brData = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.sl
 const MES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 const rotuloMes = (m: string) => `${MES[Number(m.slice(5, 7)) - 1]}/${m.slice(0, 4)}`;
 
-/** Conta os desvios de cada lado do marco (data da primeira participação na Escola). */
-function comparar(r: RegistroAderencia, modo: Modo, inicio: string | null, fim: string): Omit<Linha, keyof RegistroAderencia | "baseK" | "gerK" | "coordK" | "statusK"> {
+/** Conta os desvios de cada lado do marco (data da primeira participação no programa). */
+function comparar(r: RegistroAderencia & { marco: string }, modo: Modo, inicio: string | null, fim: string): Omit<Linha, keyof RegistroAderencia | "marco" | "baseK" | "gerK" | "coordK" | "statusK"> {
   const m = dia(r.marco);
   let de = -Infinity, ate = Infinity, valida = true;
   if (modo === "igual") {
@@ -65,7 +67,7 @@ function Variacao({ antes, depois }: { antes: number; depois: number }) {
   return <span className="text-xs font-bold" style={{ color: r > 0 ? "var(--p)" : "var(--d)", fontVariantNumeric: "tabular-nums" }}>{r > 0 ? "▼" : "▲"} {fmt(Math.abs(r), 0)}%</span>;
 }
 
-type Detalhe = { titulo: string; pessoas: { nome: string; base: string; marco: string; eventos: Evento[] }[] };
+type Detalhe = { titulo: string; alvo: string; pessoas: { nome: string; base: string; marco: string; eventos: Evento[] }[] };
 type Lado = Evento["lado"];
 const LADOS: Lado[] = ["antes", "depois"];
 const LARGURA_COLUNA = 300;
@@ -73,7 +75,7 @@ const doLado = (pessoas: Detalhe["pessoas"], lado: Lado) =>
   pessoas.map((p) => ({ ...p, eventos: p.eventos.filter((e) => e.lado === lado) })).filter((p) => p.eventos.length);
 
 /** Desvios lado a lado: antes da Escola à esquerda, depois à direita. `colunas` = subcolunas de cada lado. */
-function ListaDesvios({ pessoas, colunas }: { pessoas: Detalhe["pessoas"]; colunas: Record<Lado, number> }) {
+function ListaDesvios({ pessoas, colunas, alvo }: { pessoas: Detalhe["pessoas"]; colunas: Record<Lado, number>; alvo: string }) {
   return (
     <div className="grid gap-x-5 gap-y-3" style={{ gridTemplateColumns: window.innerWidth >= 640 ? `minmax(0,${colunas.antes}fr) minmax(0,${colunas.depois}fr)` : "minmax(0,1fr)" }}>
       {LADOS.map((lado, i) => {
@@ -82,14 +84,14 @@ function ListaDesvios({ pessoas, colunas }: { pessoas: Detalhe["pessoas"]; colun
         return (
           <div key={lado} className={i ? "sm:border-l sm:pl-5" : ""} style={{ borderColor: "var(--border-2)" }}>
             <p className="mb-2 flex items-center gap-2 pb-1 text-xs font-extrabold" style={{ borderBottom: `2px solid ${cor}` }}>
-              {lado === "antes" ? "Antes da Escola" : "Depois da Escola"} <span className="faint font-semibold">{total} desvio{total === 1 ? "" : "s"}</span>
+              {lado === "antes" ? "Antes" : "Depois"} {alvo} <span className="faint font-semibold">{total} desvio{total === 1 ? "" : "s"}</span>
             </p>
             {!lista.length ? <p className="faint text-xs">Nenhum desvio.</p> : (
               <ul style={{ columnCount: colunas[lado], columnGap: "1.25rem" }}>
                 {lista.map((p) => (
                   <li key={p.nome} className="mb-2 text-[0.72rem] leading-snug" style={{ breakInside: "avoid" }}>
                     <p className="font-bold">{p.nome}</p>
-                    <p className="faint">{p.base} · Escola em {brData(p.marco)}</p>
+                    <p className="faint">{p.base} · participou em {brData(p.marco)}</p>
                     {p.eventos.map((e, n) => (
                       <p key={n} className="mt-0.5"><strong>{brData(e.data)}</strong> — {e.tipo === "sinistro" ? "" : "Excesso de velocidade: "}{e.texto.replace("envolvidos: ", "").replace("gravidade: ", "")}</p>
                     ))}
@@ -118,7 +120,7 @@ function colunasPara(pessoas: Detalhe["pessoas"]): Record<Lado, number> {
 }
 
 /** Cartão ao passar o mouse: quais foram os desvios e de quem. Cresce em colunas e, se ainda assim não couber, reduz a escala. */
-function CartaoDesvios({ x, y, titulo, pessoas }: Detalhe & { x: number; y: number }) {
+function CartaoDesvios({ x, y, titulo, pessoas, alvo }: Detalhe & { x: number; y: number }) {
   const ref = useRef<HTMLDivElement>(null), miolo = useRef<HTMLDivElement>(null);
   const colunas = colunasPara(pessoas), largura = (colunas.antes + colunas.depois) * LARGURA_COLUNA;
   useLayoutEffect(() => {
@@ -136,7 +138,7 @@ function CartaoDesvios({ x, y, titulo, pessoas }: Detalhe & { x: number; y: numb
     <div ref={ref} className="tip" style={{ left: 0, top: 0, visibility: "hidden", maxWidth: "none", background: "var(--surface)" }} role="tooltip">
       <div ref={miolo} style={{ width: largura }}>
         <p className="tip-t"><span>{titulo}</span></p>
-        <ListaDesvios pessoas={pessoas} colunas={colunas} />
+        <ListaDesvios pessoas={pessoas} colunas={colunas} alvo={alvo} />
       </div>
     </div>,
     document.body,
@@ -169,10 +171,10 @@ function Par({ antes, depois, max, rotulo, sub, colunaRot = "9rem", ...mouse }: 
   );
 }
 
-const Legenda = () => (
+const Legenda = ({ alvo }: { alvo: string }) => (
   <div className="mb-2 flex items-center gap-4 text-xs">
-    <span className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-sm" style={{ background: COR_ANTES }} />Antes da Escola</span>
-    <span className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-sm" style={{ background: COR_DEPOIS }} />Depois da Escola</span>
+    <span className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-sm" style={{ background: COR_ANTES }} />Antes {alvo}</span>
+    <span className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-sm" style={{ background: COR_DEPOIS }} />Depois {alvo}</span>
   </div>
 );
 
@@ -234,10 +236,13 @@ export default function Aderencia() {
   const [coord, setCoord] = useState("");
   const [status, setStatus] = useState("");
   const [modo, setModo] = useState<Modo>("total");
+  const [programa, setPrograma] = useState<Programa>(PROGRAMAS[0]);
+  const ehEscola = programa === PROGRAMAS[0];
+  const alvo = ehEscola ? "da Escola" : "da ação";
   const [res, setRes] = useState<Resultado | "">("");
   const [busca, setBusca] = useState("");
   const [mostrar, setMostrar] = useState(PASSO);
-  useEffect(() => { setMostrar(PASSO); }, [base, gerencia, coord, status, modo, res, busca]);
+  useEffect(() => { setMostrar(PASSO); }, [base, gerencia, coord, status, programa, modo, res, busca]);
   const [tip, setTip] = useState<(Detalhe & { x: number; y: number }) | null>(null);
   const [aberto, setAberto] = useState<Detalhe | null>(null);
   const [importando, setImportando] = useState(false);
@@ -245,13 +250,13 @@ export default function Aderencia() {
   const ehAdmin = !papel || papel === "admin";
   /** Eventos de mouse, toque e teclado que abrem o cartão de uma barra. */
   const dica = (titulo: string, linhas: () => Linha[], tipo?: Evento["tipo"]) => {
-    const abrir = (x: number, y: number) => setTip({ titulo, pessoas: envolvidos(linhas(), tipo), x, y });
+    const abrir = (x: number, y: number) => setTip({ titulo, alvo, pessoas: envolvidos(linhas(), tipo), x, y });
     const mouse = (e: MouseEvent) => abrir(e.clientX, e.clientY);
     return {
       onMouseEnter: mouse, onMouseMove: mouse, onMouseLeave: () => setTip(null),
       // clique ou toque: a mesma lista numa janela com rolagem (telas pequenas)
-      onClick: () => { setTip(null); setAberto({ titulo, pessoas: envolvidos(linhas(), tipo) }); },
-      onKeyDown: (e: { key: string }) => { if (e.key === "Enter") { setTip(null); setAberto({ titulo, pessoas: envolvidos(linhas(), tipo) }); } },
+      onClick: () => { setTip(null); setAberto({ titulo, alvo, pessoas: envolvidos(linhas(), tipo) }); },
+      onKeyDown: (e: { key: string }) => { if (e.key === "Enter") { setTip(null); setAberto({ titulo, alvo, pessoas: envolvidos(linhas(), tipo) }); } },
       onFocus: (e: { currentTarget: HTMLElement }) => { const r = e.currentTarget.getBoundingClientRect(); abrir(r.left + 24, r.bottom - 8); },
       onBlur: () => setTip(null),
     };
@@ -261,11 +266,11 @@ export default function Aderencia() {
     if (!dados) return [];
     // nas janelas iguais só vale o período em que todas as fontes (sinistros e excessos) têm dados
     const inicio = dados.periodo.inicioComum ? `${dados.periodo.inicioComum.slice(0, 7)}-01` : null;
-    return dados.registros.map((r) => ({
+    return dados.registros.flatMap((x) => (x.marcos[programa] ? [{ ...x, marco: x.marcos[programa] }] : [])).map((r) => ({
       ...r, baseK: siglaBase(r.base), gerK: r.gerencia ?? SEM, coordK: r.coordenador ?? SEM, statusK: r.situacaoColab ?? "ATIVO",
       ...comparar(r, modo, inicio, dados.periodo.fim),
     }));
-  }, [dados, modo]);
+  }, [dados, modo, programa]);
 
   const bases = [...new Set(todas.map((l) => l.baseK))].sort();
   const gerencias = [...new Set(todas.map((l) => l.gerK))].sort();
@@ -295,7 +300,7 @@ export default function Aderencia() {
   const temExc = !!dados?.temExcessos;
   const maxGlobal = Math.max(tot.sinA, tot.sinD, tot.excA, tot.excD, tot.antes, tot.depois, 1);
   const maxMes = Math.max(...porMes.flatMap(([, v]) => [v.antes, v.depois]), 1);
-  const filtrando = !!(base || gerencia || coord || status || modo !== "total");
+  const filtrando = !!(base || gerencia || coord || status || !ehEscola || modo !== "total");
   const red = (a: number, d: number) => { const r = reducao(a, d); return r === null ? "—" : r >= 0 ? `${fmt(r, 0)}%` : `+${fmt(-r, 0)}%`; };
   const corRed = (a: number, d: number) => { const r = reducao(a, d); return r === null ? "var(--fg-muted)" : r > 0 ? "var(--p)" : r < 0 ? "var(--d)" : "var(--w)"; };
 
@@ -304,7 +309,7 @@ export default function Aderencia() {
   const montarFoto = () => {
     const partes = [base && `Base ${base}`, gerencia && `Gerência ${gerencia}`, coord && `Coordenador ${coord}`, status && `Colaborador ${rotuloStatus(status).toLowerCase()}`].filter(Boolean) as string[];
     partes.push(modo === "igual" ? "Janelas iguais antes e depois" : "Todo o período registrado");
-    const global: FotoPainel = { titulo: "Antes x depois da Escola — global", tipo: "pares", itens: [
+    const global: FotoPainel = { titulo: `Antes x depois ${alvo} — global`, tipo: "pares", itens: [
       { rotulo: "Sinistros", sub: "de trânsito", antes: tot.sinA, depois: tot.sinD },
       ...(temExc ? [{ rotulo: "Excesso de velocidade", antes: tot.excA, depois: tot.excD }] : []),
       { rotulo: "Total", sub: temExc ? "todos os desvios" : "só sinistros", antes: tot.antes, depois: tot.depois },
@@ -316,7 +321,7 @@ export default function Aderencia() {
     const meses: FotoPainel = { titulo: "Desvios por mês de participação", tipo: "pares",
       itens: porMes.map(([m, v]) => ({ rotulo: rotuloMes(m), sub: `${v.colabs} colaborador${v.colabs === 1 ? "" : "es"}`, antes: v.antes, depois: v.depois })) };
     return {
-      titulo: "Indicadores de", destaque: "aderência", filtros: `Só quem passou pela Escola do Bom Condutor · ${partes.join(" · ")}`,
+      titulo: "Indicadores de", destaque: "aderência", filtros: `${programa} · ${partes.join(" · ")}`,
       kpis: [
         { rot: "Colaboradores analisados", val: String(analisadas.length), cor: "azul" as const },
         { rot: `Sinistros — redução (${tot.sinA} → ${tot.sinD})`, val: red(tot.sinA, tot.sinD), cor: corFoto(tot.sinA, tot.sinD) },
@@ -329,13 +334,16 @@ export default function Aderencia() {
 
   return (
     <section className="space-y-5">
-      <CabecalhoPagina titulo="Indicadores de" destaque="aderência" sub="Desvios antes x depois da Escola do Bom Condutor, só de quem já passou por ela." atualizadoEm={atualizadoEm}>
+      <CabecalhoPagina titulo="Indicadores de" destaque="aderência" sub={`Desvios antes x depois: ${programa}, só de quem participou.`} atualizadoEm={atualizadoEm}>
         {dados && dados.temSinistros && analisadas.length > 0 && <BotaoFotografia montar={montarFoto} />}
         {ehAdmin && <button type="button" className="btn btn-g !px-3.5 !py-2 !text-sm" onClick={() => setImportando(true)}>Importar excessos</button>}
       </CabecalhoPagina>
 
       <div className="card au d1 p-4 sm:p-5">
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
+          <label className="text-xs font-semibold">Programa
+            <select value={programa} onChange={(e) => setPrograma(e.target.value as Programa)} className={`${sel} mt-1`}>{PROGRAMAS.map((p) => <option key={p}>{p}</option>)}</select>
+          </label>
           <label className="text-xs font-semibold">Base
             <select value={base} onChange={(e) => setBase(e.target.value)} className={`${sel} mt-1`}><option value="">Todas</option>{bases.map((b) => <option key={b}>{b}</option>)}</select>
           </label>
@@ -348,7 +356,7 @@ export default function Aderencia() {
           <label className="text-xs font-semibold">Situação do colab.
             <select value={status} onChange={(e) => setStatus(e.target.value)} className={`${sel} mt-1`}><option value="">Todas</option>{situacoes.map((s) => <option key={s} value={s}>{rotuloStatus(s)}</option>)}</select>
           </label>
-          <label className="col-span-2 text-xs font-semibold md:col-span-3 lg:col-span-1">Período comparado
+          <label className="text-xs font-semibold">Período comparado
             <select value={modo} onChange={(e) => setModo(e.target.value as Modo)} className={`${sel} mt-1`}>
               <option value="total">Todo o período registrado</option><option value="igual">Janelas iguais (antes = depois)</option>
             </select>
@@ -357,7 +365,7 @@ export default function Aderencia() {
         {filtrando && (
           <div className="af mt-3 flex items-center gap-3 text-xs">
             <span className="muted">Mostrando <strong style={{ color: "var(--fg)" }}>{filtradas.length}</strong> colaboradores</span>
-            <button className="link" onClick={() => { setBase(""); setGerencia(""); setCoord(""); setStatus(""); setModo("total"); }}>Voltar ao padrão</button>
+            <button className="link" onClick={() => { setBase(""); setGerencia(""); setCoord(""); setStatus(""); setPrograma(PROGRAMAS[0]); setModo("total"); }}>Voltar ao padrão</button>
           </div>
         )}
       </div>
@@ -379,8 +387,8 @@ export default function Aderencia() {
           ]} />
 
           <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-            <Painel titulo="Antes x depois da Escola — global">
-              <Legenda />
+            <Painel titulo={`Antes x depois ${alvo} — global`}>
+              <Legenda alvo={alvo} />
               <Par {...dica("Sinistros de trânsito", () => analisadas, "sinistro")} rotulo="Sinistros de trânsito" antes={tot.sinA} depois={tot.sinD} max={maxGlobal} />
               {temExc
                 ? <Par {...dica("Excesso de velocidade", () => analisadas, "excesso")} rotulo="Excesso de velocidade" antes={tot.excA} depois={tot.excD} max={maxGlobal} />
@@ -420,10 +428,10 @@ export default function Aderencia() {
             </Painel>
           </div>
 
-          <Painel titulo="Desvios antes x depois, por mês de participação na Escola">
+          <Painel titulo="Desvios antes x depois, por mês de participação">
             {porMes.length === 0 ? <p className="faint grid min-h-[6rem] place-items-center text-sm">Sem dados para os filtros.</p> : (
               <>
-                <Legenda />
+                <Legenda alvo={alvo} />
                 {porMes.map(([m, v]) => <Par key={m} {...dica(`Participaram em ${rotuloMes(m)}`, () => analisadas.filter((l) => l.marco.startsWith(m)))} rotulo={rotuloMes(m)} sub={`${v.colabs} colaborador${v.colabs === 1 ? "" : "es"}`} antes={v.antes} depois={v.depois} max={maxMes} colunaRot="7.5rem" />)}
               </>
             )}
@@ -441,7 +449,7 @@ export default function Aderencia() {
             ) : (
               <div className="tabela-wrap">
                 <table className="tabela">
-                  <thead><tr><th>Colaborador</th><th>Base</th><th>Gerência</th><th>Coordenador</th><th>Passou pela Escola</th><th className="text-right">Antes</th><th className="text-right">Depois</th><th>Resultado</th></tr></thead>
+                  <thead><tr><th>Colaborador</th><th>Base</th><th>Gerência</th><th>Coordenador</th><th>Participou em</th><th className="text-right">Antes</th><th className="text-right">Depois</th><th>Resultado</th></tr></thead>
                   <tbody>
                     {visiveis.slice(0, mostrar).map((l) => (
                       <tr key={l.colaboradorId}>
@@ -468,12 +476,12 @@ export default function Aderencia() {
           </section>
 
           <p className="faint text-xs">
-            Só entram colaboradores que já fizeram a prova teórica ou a prática da Escola do Bom Condutor; a referência é a data da primeira participação. "Antes" = desvios anteriores a essa data; "depois" = posteriores.
+            Só entram colaboradores que {ehEscola ? "já fizeram a prova teórica ou a prática da Escola do Bom Condutor" : `já tiveram avaliação de ${programa}`}; a referência é a data da primeira participação. "Antes" = desvios anteriores a essa data; "depois" = posteriores.
             {modo === "total"
-              ? " Neste modo conta todo o período registrado, então quem passou pela Escola há pouco tempo tem pouco “depois” para comparar; use “Janelas iguais” para comparar períodos do mesmo tamanho."
+              ? " Neste modo conta todo o período registrado, então quem participou há pouco tempo tem pouco “depois” para comparar; use “Janelas iguais” para comparar períodos do mesmo tamanho."
               : ` No modo janelas iguais cada colaborador é comparado em períodos de mesma duração antes e depois da data${semJanela ? ` (${semJanela} sem período suficiente ficaram de fora)` : ""}.`}
             {" "}Sinistros ligados a nomes que não estão na base não entram.
-            {tot.noDia > 0 ? ` ${tot.noDia} desvio(s) ocorreram no mesmo dia da Escola e não foram contados.` : ""}
+            {tot.noDia > 0 ? ` ${tot.noDia} desvio(s) ocorreram no mesmo dia da participação e não foram contados.` : ""}
             {dados.periodo.inicio ? ` Período observado: ${brData(dados.periodo.inicio)} a ${brData(dados.periodo.fim)}.` : ""}
           </p>
         </>
@@ -482,7 +490,7 @@ export default function Aderencia() {
       {tip && !aberto && <CartaoDesvios {...tip} />}
       {aberto && createPortal(
         <Modal titulo={aberto.titulo} largo onFechar={() => setAberto(null)}>
-          <ListaDesvios pessoas={aberto.pessoas} colunas={{ antes: 1, depois: 1 }} />
+          <ListaDesvios pessoas={aberto.pessoas} colunas={{ antes: 1, depois: 1 }} alvo={aberto.alvo} />
         </Modal>,
         document.body,
       )}

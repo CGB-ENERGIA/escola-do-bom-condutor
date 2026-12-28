@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import {
   CRITERIOS_PRATICOS, PROGRAMAS, REGRAS, avaliarPratica,
-  type AderenciaRes, type AusentesAcao, type AvaliacaoPratica, type BaseColaboradoresRes, type Colaborador, type Categoria, type CoberturaRes, type CruzamentoRes, type DashboardPraticaRes, type DashboardTeoricaRes, type DetalheTeoricaRes, type LoginInstrutorReq,
+  type AderenciaRes, type Programa, type AusentesAcao, type AvaliacaoPratica, type BaseColaboradoresRes, type Colaborador, type Categoria, type CoberturaRes, type CruzamentoRes, type DashboardPraticaRes, type DashboardTeoricaRes, type DetalheTeoricaRes, type LoginInstrutorReq,
   type InsightsRes, type LinhaMapaCalor, type MapaCalorRes, type Ocorrencia, type PapelUsuario, type Sinistro, type Usuario, type UsuariosRes, type QuestaoCatalogo, type RegistroAderencia, type RegistroCruzamento, type RegistroPratico, type RegistroTeorico, type RegistroTeoricoDetalhe,
   type ResumoAvaliacao, type Tentativa,
 } from "@ebc/shared";
@@ -583,11 +583,13 @@ export function dashboardRoutes(repo: Repository) {
    */
   app.get("/aderencia", async (c) => {
     const diaBr = (iso: string) => new Date(Date.parse(iso) - 3 * 3600_000).toISOString().slice(0, 10);
-    const marcos = new Map<string, string>();
-    const marcar = (id: string, dia: string) => { const m = marcos.get(id); if (!m || dia < m) marcos.set(id, dia); };
-    for (const t of await repo.listarTentativas()) if (t.finalizadaEm && t.resultado) marcar(t.colaboradorId, diaBr(t.finalizadaEm));
-    for (const a of await repo.listarAvaliacoesPraticas())
-      if ((a.programa ?? "Escola do Bom Condutor") === "Escola do Bom Condutor" && a.realizadaEm) marcar(a.colaboradorId, diaBr(a.realizadaEm));
+    const marcos = new Map<string, RegistroAderencia["marcos"]>();
+    const marcar = (id: string, prog: Programa, dia: string) => {
+      const m = marcos.get(id) ?? marcos.set(id, {}).get(id)!;
+      if (!m[prog] || dia < m[prog]) m[prog] = dia;
+    };
+    for (const t of await repo.listarTentativas()) if (t.finalizadaEm && t.resultado) marcar(t.colaboradorId, "Escola do Bom Condutor", diaBr(t.finalizadaEm));
+    for (const a of await repo.listarAvaliacoesPraticas()) if (a.realizadaEm) marcar(a.colaboradorId, (a.programa ?? "Escola do Bom Condutor") as Programa, diaBr(a.realizadaEm));
 
     let todos: Awaited<ReturnType<Repository["listarSinistros"]>> = [];
     try { todos = await repo.listarSinistros(); }
@@ -607,7 +609,7 @@ export function dashboardRoutes(repo: Repository) {
       .filter((x) => x.situacao !== "TESTE" && x.base !== "TESTE" && x.gerencia !== "TESTE" && marcos.has(x.id))
       .map((x) => ({
         colaboradorId: x.id, nome: x.nome, matricula: x.matricula, base: x.base, gerencia: x.gerencia, coordenador: x.gerente ?? null, situacaoColab: x.situacao ?? "ATIVO",
-        marco: marcos.get(x.id)!, sinistros: (sin.get(x.id) ?? []).map((d) => d.data).sort(), excessos: (exc.get(x.id) ?? []).map((d) => d.data).sort(),
+        marcos: marcos.get(x.id)!, sinistros: (sin.get(x.id) ?? []).map((d) => d.data).sort(), excessos: (exc.get(x.id) ?? []).map((d) => d.data).sort(),
         detalhes: [...(sin.get(x.id) ?? []), ...(exc.get(x.id) ?? [])].sort((a, b) => a.data.localeCompare(b.data)),
       }))
       .sort((a, b) => a.nome.localeCompare(b.nome));

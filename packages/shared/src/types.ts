@@ -1,3 +1,4 @@
+import type { Programa } from "./config";
 import type { CATEGORIAS, NATUREZAS, VEICULOS } from "./config";
 
 export type Categoria = keyof typeof CATEGORIAS;
@@ -400,8 +401,8 @@ export type RegistroAderencia = {
   gerencia: string | null;
   coordenador: string | null;
   situacaoColab: string | null;
-  /** AAAA-MM-DD da primeira participação na Escola (teórica ou prática do programa), no horário de Brasília. */
-  marco: string;
+  /** AAAA-MM-DD (horário de Brasília) da primeira participação em cada programa; na Escola conta teórica ou prática. */
+  marcos: Partial<Record<Programa, string>>;
   /** AAAA-MM-DD de cada sinistro de trânsito ligado ao colaborador. */
   sinistros: string[];
   /** AAAA-MM-DD de cada excesso de velocidade (planilha ainda não importada: vem vazio). */
