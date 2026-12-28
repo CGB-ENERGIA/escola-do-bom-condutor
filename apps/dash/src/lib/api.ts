@@ -13,12 +13,21 @@ async function json<T>(r: Response): Promise<T> {
 }
 
 const TOKEN = "ebc:dash";
+/** O token traz a validade (12 h) no próprio conteúdo; vencido ou ilegível, a pessoa entra de novo. */
+const vencido = (token: string) => {
+  try { return !(JSON.parse(atob(token.split(".")[0]!.replace(/-/g, "+").replace(/_/g, "/"))).exp > Date.now()); } catch { return true; }
+};
+/** Fica no localStorage para o login valer em todas as abas do navegador, até vencer ou a pessoa sair. */
 export const sessao = {
   get(): { token: string; nome: string; papel?: PapelUsuario } | null {
-    try { const r = sessionStorage.getItem(TOKEN); return r ? JSON.parse(r) : null; } catch { return null; }
+    try {
+      const r = localStorage.getItem(TOKEN);
+      const s = r ? JSON.parse(r) : null;
+      return s && !vencido(s.token) ? s : null;
+    } catch { return null; }
   },
-  set(v: LoginInstrutorRes) { try { sessionStorage.setItem(TOKEN, JSON.stringify(v)); } catch { /* ignora */ } },
-  limpar() { try { sessionStorage.removeItem(TOKEN); } catch { /* ignora */ } },
+  set(v: LoginInstrutorRes) { try { localStorage.setItem(TOKEN, JSON.stringify(v)); } catch { /* ignora */ } },
+  limpar() { try { localStorage.removeItem(TOKEN); } catch { /* ignora */ } },
 };
 
 const auth = (): Record<string, string> => {
