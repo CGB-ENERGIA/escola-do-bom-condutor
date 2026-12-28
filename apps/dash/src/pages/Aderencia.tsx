@@ -66,39 +66,61 @@ function Variacao({ antes, depois }: { antes: number; depois: number }) {
 }
 
 type Detalhe = { titulo: string; pessoas: { nome: string; base: string; marco: string; eventos: Evento[] }[] };
-/** Lista completa dos desvios, em colunas. */
-function ListaDesvios({ pessoas, colunas }: { pessoas: Detalhe["pessoas"]; colunas: number }) {
-  if (!pessoas.length) return <p className="faint text-xs">Nenhum desvio registrado.</p>;
+type Lado = Evento["lado"];
+const LADOS: Lado[] = ["antes", "depois"];
+const LARGURA_COLUNA = 300;
+const doLado = (pessoas: Detalhe["pessoas"], lado: Lado) =>
+  pessoas.map((p) => ({ ...p, eventos: p.eventos.filter((e) => e.lado === lado) })).filter((p) => p.eventos.length);
+
+/** Desvios lado a lado: antes da Escola à esquerda, depois à direita. `colunas` = subcolunas de cada lado. */
+function ListaDesvios({ pessoas, colunas }: { pessoas: Detalhe["pessoas"]; colunas: Record<Lado, number> }) {
   return (
-    <ul style={{ columnCount: colunas, columnGap: "1.25rem" }}>
-      {pessoas.map((p) => (
-        <li key={p.nome} className="mb-2 text-[0.72rem] leading-snug" style={{ breakInside: "avoid" }}>
-          <p className="font-bold">{p.nome}</p>
-          <p className="faint">{p.base} · Escola em {brData(p.marco)}</p>
-          {p.eventos.map((e, i) => (
-            <p key={i} className="mt-0.5 flex gap-1.5">
-              <i className="mt-1 inline-block h-2 w-2 flex-none rounded-full" style={{ background: e.lado === "antes" ? COR_ANTES : COR_DEPOIS }} />
-              <span><strong>{e.lado === "antes" ? "Antes" : "Depois"} · {brData(e.data)}</strong> — {e.tipo === "sinistro" ? "" : "Excesso de velocidade: "}{e.texto.replace("envolvidos: ", "").replace("gravidade: ", "")}</span>
+    <div className="grid gap-x-5 gap-y-3" style={{ gridTemplateColumns: window.innerWidth >= 640 ? `minmax(0,${colunas.antes}fr) minmax(0,${colunas.depois}fr)` : "minmax(0,1fr)" }}>
+      {LADOS.map((lado, i) => {
+        const lista = doLado(pessoas, lado), total = lista.reduce((s, p) => s + p.eventos.length, 0);
+        const cor = lado === "antes" ? COR_ANTES : COR_DEPOIS;
+        return (
+          <div key={lado} className={i ? "sm:border-l sm:pl-5" : ""} style={{ borderColor: "var(--border-2)" }}>
+            <p className="mb-2 flex items-center gap-2 pb-1 text-xs font-extrabold" style={{ borderBottom: `2px solid ${cor}` }}>
+              {lado === "antes" ? "Antes da Escola" : "Depois da Escola"} <span className="faint font-semibold">{total} desvio{total === 1 ? "" : "s"}</span>
             </p>
-          ))}
-        </li>
-      ))}
-    </ul>
+            {!lista.length ? <p className="faint text-xs">Nenhum desvio.</p> : (
+              <ul style={{ columnCount: colunas[lado], columnGap: "1.25rem" }}>
+                {lista.map((p) => (
+                  <li key={p.nome} className="mb-2 text-[0.72rem] leading-snug" style={{ breakInside: "avoid" }}>
+                    <p className="font-bold">{p.nome}</p>
+                    <p className="faint">{p.base} · Escola em {brData(p.marco)}</p>
+                    {p.eventos.map((e, n) => (
+                      <p key={n} className="mt-0.5"><strong>{brData(e.data)}</strong> — {e.tipo === "sinistro" ? "" : "Excesso de velocidade: "}{e.texto.replace("envolvidos: ", "").replace("gravidade: ", "")}</p>
+                    ))}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
-const LARGURA_COLUNA = 300;
-/** Quantas colunas o cartão precisa (e cabem na tela) para mostrar tudo sem rolagem. */
-function colunasPara(pessoas: Detalhe["pessoas"]) {
-  const linhas = pessoas.reduce((s, p) => s + 2 + p.eventos.length * 2, 0);
-  const porAltura = Math.max(1, Math.ceil((linhas * 16) / Math.max(200, window.innerHeight - 110)));
-  return Math.max(1, Math.min(porAltura, Math.floor((window.innerWidth - 48) / LARGURA_COLUNA), pessoas.length || 1));
+/** Quantas subcolunas cada lado precisa para o cartão mostrar tudo sem rolagem, respeitando a largura da tela. */
+function colunasPara(pessoas: Detalhe["pessoas"]): Record<Lado, number> {
+  const alvo = Math.max(200, window.innerHeight - 140), cabem = Math.max(2, Math.floor((window.innerWidth - 48) / LARGURA_COLUNA));
+  const precisa = (lado: Lado) => {
+    const lista = doLado(pessoas, lado);
+    const linhas = lista.reduce((s, p) => s + 2 + p.eventos.length * 2, 0);
+    return Math.max(1, Math.min(Math.ceil((linhas * 16) / alvo), lista.length || 1));
+  };
+  const c = { antes: precisa("antes"), depois: precisa("depois") };
+  while (c.antes + c.depois > cabem && (c.antes > 1 || c.depois > 1)) c[c.antes >= c.depois ? "antes" : "depois"]--;
+  return c;
 }
 
 /** Cartão ao passar o mouse: quais foram os desvios e de quem. Cresce em colunas e, se ainda assim não couber, reduz a escala. */
 function CartaoDesvios({ x, y, titulo, pessoas }: Detalhe & { x: number; y: number }) {
   const ref = useRef<HTMLDivElement>(null), miolo = useRef<HTMLDivElement>(null);
-  const colunas = colunasPara(pessoas);
+  const colunas = colunasPara(pessoas), largura = (colunas.antes + colunas.depois) * LARGURA_COLUNA;
   useLayoutEffect(() => {
     const c = ref.current!, m = miolo.current!;
     m.style.zoom = "1";
@@ -109,10 +131,10 @@ function CartaoDesvios({ x, y, titulo, pessoas }: Detalhe & { x: number; y: numb
     c.style.left = `${direita ? x + 16 : esquerda ? x - 16 - w : Math.max(8, (window.innerWidth - w) / 2)}px`;
     c.style.top = `${Math.max(8, Math.min(y + 16, window.innerHeight - 8 - h))}px`;
     c.style.visibility = "visible";
-  }, [x, y, titulo, colunas]);
+  }, [x, y, titulo, largura]);
   return createPortal(
     <div ref={ref} className="tip" style={{ left: 0, top: 0, visibility: "hidden", maxWidth: "none", background: "var(--surface)" }} role="tooltip">
-      <div ref={miolo} style={{ width: colunas * LARGURA_COLUNA }}>
+      <div ref={miolo} style={{ width: largura }}>
         <p className="tip-t"><span>{titulo}</span></p>
         <ListaDesvios pessoas={pessoas} colunas={colunas} />
       </div>
@@ -404,7 +426,7 @@ export default function Aderencia() {
       {tip && !aberto && <CartaoDesvios {...tip} />}
       {aberto && createPortal(
         <Modal titulo={aberto.titulo} largo onFechar={() => setAberto(null)}>
-          <ListaDesvios pessoas={aberto.pessoas} colunas={window.innerWidth >= 640 ? 2 : 1} />
+          <ListaDesvios pessoas={aberto.pessoas} colunas={{ antes: 1, depois: 1 }} />
         </Modal>,
         document.body,
       )}
