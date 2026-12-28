@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import {
   CRITERIOS_PRATICOS, PROGRAMAS, REGRAS, avaliarPratica,
-  type AusentesAcao, type AvaliacaoPratica, type BaseColaboradoresRes, type Colaborador, type Categoria, type CoberturaRes, type CruzamentoRes, type DashboardPraticaRes, type DashboardTeoricaRes, type DetalheTeoricaRes, type LoginInstrutorReq,
-  type InsightsRes, type LinhaMapaCalor, type MapaCalorRes, type Ocorrencia, type PapelUsuario, type Sinistro, type Usuario, type UsuariosRes, type QuestaoCatalogo, type RegistroCruzamento, type RegistroPratico, type RegistroTeorico, type RegistroTeoricoDetalhe,
+  type AderenciaRes, type AusentesAcao, type AvaliacaoPratica, type BaseColaboradoresRes, type Colaborador, type Categoria, type CoberturaRes, type CruzamentoRes, type DashboardPraticaRes, type DashboardTeoricaRes, type DetalheTeoricaRes, type LoginInstrutorReq,
+  type InsightsRes, type LinhaMapaCalor, type MapaCalorRes, type Ocorrencia, type PapelUsuario, type Sinistro, type Usuario, type UsuariosRes, type QuestaoCatalogo, type RegistroAderencia, type RegistroCruzamento, type RegistroPratico, type RegistroTeorico, type RegistroTeoricoDetalhe,
   type ResumoAvaliacao, type Tentativa,
 } from "@ebc/shared";
 import { chaveLogin, credenciaisFixas, exigirAdmin, exigirPainel, hashSenha, limparCacheUsuarios, loginPainel } from "../auth";
@@ -557,6 +557,36 @@ export function dashboardRoutes(repo: Repository) {
         teorica: resumir(teoricas.get(x.id)), praticaEscola: resumir(escola.get(x.id)), praticaOlho: resumir(olho.get(x.id)), praticaChecagem: resumir(checagem.get(x.id)),
       }));
     return c.json({ registros } satisfies CoberturaRes);
+  });
+
+  /**
+   * GET /api/dashboard/aderencia -> só quem já passou pela Escola do Bom Condutor (teórica ou prática do programa), com a data da
+   * primeira participação e as datas dos desvios (sinistros de trânsito; excessos de velocidade quando a planilha for importada).
+   * A comparação antes x depois é feita no navegador.
+   */
+  app.get("/aderencia", async (c) => {
+    const diaBr = (iso: string) => new Date(Date.parse(iso) - 3 * 3600_000).toISOString().slice(0, 10);
+    const marcos = new Map<string, string>();
+    const marcar = (id: string, dia: string) => { const m = marcos.get(id); if (!m || dia < m) marcos.set(id, dia); };
+    for (const t of await repo.listarTentativas()) if (t.finalizadaEm && t.resultado) marcar(t.colaboradorId, diaBr(t.finalizadaEm));
+    for (const a of await repo.listarAvaliacoesPraticas())
+      if ((a.programa ?? "Escola do Bom Condutor") === "Escola do Bom Condutor" && a.realizadaEm) marcar(a.colaboradorId, diaBr(a.realizadaEm));
+
+    let todos: Awaited<ReturnType<Repository["listarSinistros"]>> = [];
+    try { todos = await repo.listarSinistros(); }
+    catch (e) { if (!(e instanceof Error && e.message.includes("Tabela não encontrada"))) throw e; }
+    const sin = new Map<string, string[]>();
+    for (const s of todos.filter(ehTransito)) if (s.colaboradorId) (sin.get(s.colaboradorId) ?? sin.set(s.colaboradorId, []).get(s.colaboradorId)!).push(s.data.slice(0, 10));
+
+    const registros: RegistroAderencia[] = (await repo.listarColaboradores())
+      .filter((x) => x.situacao !== "TESTE" && x.base !== "TESTE" && x.gerencia !== "TESTE" && marcos.has(x.id))
+      .map((x) => ({
+        colaboradorId: x.id, nome: x.nome, matricula: x.matricula, base: x.base, gerencia: x.gerencia, coordenador: x.gerente ?? null, situacaoColab: x.situacao ?? "ATIVO",
+        marco: marcos.get(x.id)!, sinistros: (sin.get(x.id) ?? []).sort(), excessos: [],
+      }))
+      .sort((a, b) => a.nome.localeCompare(b.nome));
+    const datas = todos.filter(ehTransito).map((s) => s.data.slice(0, 10)).sort();
+    return c.json({ registros, periodo: { inicio: datas[0] ?? null, fim: diaBr(new Date().toISOString()) }, temSinistros: datas.length > 0, temExcessos: false } satisfies AderenciaRes);
   });
 
   /**

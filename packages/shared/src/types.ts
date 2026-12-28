@@ -362,6 +362,33 @@ export type CruzamentoRes = { demo: boolean; registros: RegistroCruzamento[] };
 export type RegistroCobertura = RegistroCruzamento & { funcao: string | null };
 export type CoberturaRes = { registros: RegistroCobertura[] };
 
+/* ---------- Aderência: desvios antes x depois da Escola (só quem passou por ela) ---------- */
+/** Um colaborador que já passou pela Escola do Bom Condutor e as datas dos desvios dele. */
+export type RegistroAderencia = {
+  colaboradorId: string;
+  nome: string;
+  matricula: string | null;
+  base: string | null;
+  gerencia: string | null;
+  coordenador: string | null;
+  situacaoColab: string | null;
+  /** AAAA-MM-DD da primeira participação na Escola (teórica ou prática do programa), no horário de Brasília. */
+  marco: string;
+  /** AAAA-MM-DD de cada sinistro de trânsito ligado ao colaborador. */
+  sinistros: string[];
+  /** AAAA-MM-DD de cada excesso de velocidade (planilha ainda não importada: vem vazio). */
+  excessos: string[];
+};
+export type AderenciaRes = {
+  registros: RegistroAderencia[];
+  /** Início e fim do período observado (AAAA-MM-DD); o início é o do primeiro desvio registrado. */
+  periodo: { inicio: string | null; fim: string };
+  /** Há planilha de sinistros importada. */
+  temSinistros: boolean;
+  /** Há planilha de excessos de velocidade importada. */
+  temExcessos: boolean;
+};
+
 /** Questão da prova com gabarito, usada só no detalhamento do painel (área restrita). */
 export type QuestaoCatalogo = {
   id: string;

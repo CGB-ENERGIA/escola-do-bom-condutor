@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Banco, Chave, Detalhe, Grafico, Lampada, Lista, Lua, MapaCalor as MapaIcone, Pergunta, Pessoas, Relatorio, Sair, Sol, TelaCheia, Volante } from "./Icones";
+import { Banco, Chave, Detalhe, Escudo, Grafico, Lampada, Lista, Lua, MapaCalor as MapaIcone, Pergunta, Pessoas, Relatorio, Sair, Sol, TelaCheia, Volante } from "./Icones";
 import { sessao } from "../lib/api";
 import { useTema } from "../lib/theme";
 
@@ -12,6 +12,7 @@ const TODOS = [
   { to: "/cobertura", rot: "Cobertura por base", Icone: Pessoas },
   { to: "/mapa-de-calor", rot: "Mapa de calor", Icone: MapaIcone },
   { to: "/insights", rot: "Insights", Icone: Lampada },
+  { to: "/aderencia", rot: "Aderência", Icone: Escudo },
   { to: "/questoes", rot: "Questões e respostas", Icone: Pergunta },
   { to: "/banco-de-dados", rot: "Banco de dados", Icone: Banco },
   { to: "/colaboradores", rot: "Colaboradores", Icone: Pessoas },

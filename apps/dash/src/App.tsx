@@ -3,6 +3,7 @@ import Layout from "./components/Layout";
 import { sessao } from "./lib/api";
 import Login from "./pages/Login";
 import Dash from "./pages/Dash";
+import Aderencia from "./pages/Aderencia";
 import Cobertura from "./pages/Cobertura";
 import Teorica from "./pages/Teorica";
 import Pratica from "./pages/Pratica";
@@ -30,6 +31,7 @@ export default function App() {
         <Route path="detalhamento" element={<Detalhamento />} />
         <Route path="mapa-de-calor" element={<MapaCalor />} />
         <Route path="insights" element={<Insights />} />
+        <Route path="aderencia" element={<Aderencia />} />
         <Route path="banco-de-dados" element={<BancoDados />} />
         <Route path="usuarios" element={<Usuarios />} />
         <Route path="questoes" element={<Questoes />} />

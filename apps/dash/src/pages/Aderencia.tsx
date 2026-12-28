@@ -1,0 +1,286 @@
+import { useEffect, useMemo, useState } from "react";
+import type { RegistroAderencia } from "@ebc/shared";
+import { CabecalhoPagina } from "../components/Layout";
+import { Painel, fmt } from "../components/Graficos";
+import { api, useAtualizacao } from "../lib/api";
+import { Indicadores, SEM, ordenarStatus, rotuloStatus, siglaBase } from "../lib/filtros";
+
+type Modo = "total" | "igual";
+type Resultado = "melhorou" | "manteve" | "piorou" | "sem";
+type Linha = RegistroAderencia & {
+  baseK: string; gerK: string; coordK: string; statusK: string;
+  /** false = sem janela de comparação (modo "janela igual"). */
+  valida: boolean;
+  sinA: number; sinD: number; excA: number; excD: number; antes: number; depois: number; noDia: number; resultado: Resultado;
+};
+
+const sel = "inp !py-2.5 !text-sm";
+const PASSO = 100;
+const COR_ANTES = "var(--w)", COR_DEPOIS = "var(--p)";
+const ROTULO: Record<Resultado, string> = { melhorou: "Melhorou", manteve: "Manteve", piorou: "Piorou", sem: "Sem ocorrências" };
+const COR: Record<Resultado, string> = { melhorou: "var(--p)", manteve: "var(--w)", piorou: "var(--d)", sem: "var(--surface-3)" };
+const CHIP: Record<Resultado, string> = { melhorou: "chip-ok", manteve: "chip-warn", piorou: "chip-bad", sem: "" };
+const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+const dia = (iso: string) => Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10))) / 86_400_000;
+const brData = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+const MES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+const rotuloMes = (m: string) => `${MES[Number(m.slice(5, 7)) - 1]}/${m.slice(0, 4)}`;
+
+/** Conta os desvios de cada lado do marco (data da primeira participação na Escola). */
+function comparar(r: RegistroAderencia, modo: Modo, inicio: string | null, fim: string): Omit<Linha, keyof RegistroAderencia | "baseK" | "gerK" | "coordK" | "statusK"> {
+  const m = dia(r.marco);
+  let de = -Infinity, ate = Infinity, valida = true;
+  if (modo === "igual") {
+    const w = Math.min(inicio ? m - dia(inicio) : 0, dia(fim) - m);
+    valida = w > 0; de = m - w; ate = m + w;
+  }
+  const conta = (xs: string[]) => {
+    let a = 0, d = 0, n = 0;
+    for (const x of xs) { const v = dia(x); if (v < m) { if (v >= de) a++; } else if (v > m) { if (v <= ate) d++; } else n++; }
+    return [a, d, n] as const;
+  };
+  const [sinA, sinD, n1] = conta(r.sinistros), [excA, excD, n2] = conta(r.excessos);
+  const antes = valida ? sinA + excA : 0, depois = valida ? sinD + excD : 0;
+  const resultado: Resultado = antes === 0 && depois === 0 ? "sem" : depois < antes ? "melhorou" : depois > antes ? "piorou" : "manteve";
+  return { valida, sinA: valida ? sinA : 0, sinD: valida ? sinD : 0, excA: valida ? excA : 0, excD: valida ? excD : 0, antes, depois, noDia: n1 + n2, resultado };
+}
+
+const reducao = (antes: number, depois: number) => (antes > 0 ? ((antes - depois) / antes) * 100 : null);
+
+/** "▼ 68%" em verde quando caiu, "▲ 20%" em vermelho quando subiu. */
+function Variacao({ antes, depois }: { antes: number; depois: number }) {
+  const r = reducao(antes, depois);
+  if (r === null) return <span className="faint text-xs">{depois > 0 ? "novos" : "—"}</span>;
+  if (r === 0) return <span className="muted text-xs font-bold">= 0%</span>;
+  return <span className="text-xs font-bold" style={{ color: r > 0 ? "var(--p)" : "var(--d)", fontVariantNumeric: "tabular-nums" }}>{r > 0 ? "▼" : "▲"} {fmt(Math.abs(r), 0)}%</span>;
+}
+
+/** Duas barras: antes e depois, na mesma escala. */
+function Par({ antes, depois, max, rotulo, sub, colunaRot = "9rem" }: { antes: number; depois: number; max: number; rotulo: string; sub?: string; colunaRot?: string }) {
+  const barra = (v: number, cor: string, txt: string) => (
+    <div className="flex items-center gap-2">
+      <span className="block h-3.5 rounded-sm" style={{ width: `${(v / Math.max(max, 1)) * 100}%`, minWidth: v ? 3 : 0, background: cor }} />
+      <span className="text-xs" style={{ fontVariantNumeric: "tabular-nums" }}><strong>{v}</strong> <span className="faint">{txt}</span></span>
+    </div>
+  );
+  return (
+    <div className="grid items-center gap-3 py-1.5" style={{ gridTemplateColumns: `${colunaRot} minmax(0,1fr) 4.5rem` }}>
+      <div className="text-sm font-semibold">{rotulo}{sub && <span className="faint block text-[0.7rem] font-normal">{sub}</span>}</div>
+      <div className="space-y-1">{barra(antes, COR_ANTES, "antes")}{barra(depois, COR_DEPOIS, "depois")}</div>
+      <div className="text-right"><Variacao antes={antes} depois={depois} /></div>
+    </div>
+  );
+}
+
+const Legenda = () => (
+  <div className="mb-2 flex items-center gap-4 text-xs">
+    <span className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-sm" style={{ background: COR_ANTES }} />Antes da Escola</span>
+    <span className="flex items-center gap-1.5"><span className="inline-block h-3 w-3 rounded-sm" style={{ background: COR_DEPOIS }} />Depois da Escola</span>
+  </div>
+);
+
+/** Desvios antes x depois da Escola do Bom Condutor, só para quem já passou por ela. */
+export default function Aderencia() {
+  const { dados, erro, atualizadoEm } = useAtualizacao(() => api.aderencia(), "aderencia");
+  const [base, setBase] = useState("");
+  const [gerencia, setGerencia] = useState("");
+  const [coord, setCoord] = useState("");
+  const [status, setStatus] = useState("");
+  const [modo, setModo] = useState<Modo>("total");
+  const [res, setRes] = useState<Resultado | "">("");
+  const [busca, setBusca] = useState("");
+  const [mostrar, setMostrar] = useState(PASSO);
+  useEffect(() => { setMostrar(PASSO); }, [base, gerencia, coord, status, modo, res, busca]);
+
+  const todas: Linha[] = useMemo(() => {
+    if (!dados) return [];
+    const inicio = dados.periodo.inicio ? `${dados.periodo.inicio.slice(0, 7)}-01` : null;
+    return dados.registros.map((r) => ({
+      ...r, baseK: siglaBase(r.base), gerK: r.gerencia ?? SEM, coordK: r.coordenador ?? SEM, statusK: r.situacaoColab ?? "ATIVO",
+      ...comparar(r, modo, inicio, dados.periodo.fim),
+    }));
+  }, [dados, modo]);
+
+  const bases = [...new Set(todas.map((l) => l.baseK))].sort();
+  const gerencias = [...new Set(todas.map((l) => l.gerK))].sort();
+  const coords = [...new Set(todas.map((l) => l.coordK))].sort();
+  const situacoes = ordenarStatus([...new Set(todas.map((l) => l.statusK))]);
+
+  const filtradas = todas.filter((l) => (!base || l.baseK === base) && (!gerencia || l.gerK === gerencia) && (!coord || l.coordK === coord) && (!status || l.statusK === status));
+  const analisadas = filtradas.filter((l) => l.valida);
+  const semJanela = filtradas.length - analisadas.length;
+  const soma = (f: (l: Linha) => number) => analisadas.reduce((s, l) => s + f(l), 0);
+  const tot = { sinA: soma((l) => l.sinA), sinD: soma((l) => l.sinD), excA: soma((l) => l.excA), excD: soma((l) => l.excD), antes: soma((l) => l.antes), depois: soma((l) => l.depois), noDia: soma((l) => l.noDia) };
+  const contagem = (x: Resultado) => analisadas.filter((l) => l.resultado === x).length;
+  const comOcorr = analisadas.length - contagem("sem");
+
+  const porMes = useMemo(() => {
+    const m = new Map<string, { colabs: number; antes: number; depois: number }>();
+    for (const l of analisadas) {
+      const k = l.marco.slice(0, 7), x = m.get(k) ?? m.set(k, { colabs: 0, antes: 0, depois: 0 }).get(k)!;
+      x.colabs++; x.antes += l.antes; x.depois += l.depois;
+    }
+    return [...m.entries()].sort(([a], [b]) => a.localeCompare(b));
+  }, [analisadas]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const visiveis = analisadas.filter((l) => (res ? l.resultado === res : true) && (!busca || norm(`${l.nome} ${l.matricula ?? ""}`).includes(norm(busca))))
+    .sort((a, b) => (b.antes + b.depois) - (a.antes + a.depois) || a.nome.localeCompare(b.nome));
+
+  const temExc = !!dados?.temExcessos;
+  const maxGlobal = Math.max(tot.sinA, tot.sinD, tot.excA, tot.excD, tot.antes, tot.depois, 1);
+  const maxMes = Math.max(...porMes.flatMap(([, v]) => [v.antes, v.depois]), 1);
+  const filtrando = !!(base || gerencia || coord || status || modo !== "total");
+  const red = (a: number, d: number) => { const r = reducao(a, d); return r === null ? "—" : r >= 0 ? `${fmt(r, 0)}%` : `+${fmt(-r, 0)}%`; };
+  const corRed = (a: number, d: number) => { const r = reducao(a, d); return r === null ? "var(--fg-muted)" : r > 0 ? "var(--p)" : r < 0 ? "var(--d)" : "var(--w)"; };
+
+  return (
+    <section className="space-y-5">
+      <CabecalhoPagina titulo="Indicadores de" destaque="aderência" sub="Desvios antes x depois da Escola do Bom Condutor, só de quem já passou por ela." atualizadoEm={atualizadoEm} />
+
+      <div className="card au d1 p-4 sm:p-5">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
+          <label className="text-xs font-semibold">Base
+            <select value={base} onChange={(e) => setBase(e.target.value)} className={`${sel} mt-1`}><option value="">Todas</option>{bases.map((b) => <option key={b}>{b}</option>)}</select>
+          </label>
+          <label className="text-xs font-semibold">Gerência
+            <select value={gerencia} onChange={(e) => setGerencia(e.target.value)} className={`${sel} mt-1`}><option value="">Todas</option>{gerencias.map((g) => <option key={g}>{g}</option>)}</select>
+          </label>
+          <label className="text-xs font-semibold">Coordenador
+            <select value={coord} onChange={(e) => setCoord(e.target.value)} className={`${sel} mt-1`}><option value="">Todos</option>{coords.map((g) => <option key={g}>{g}</option>)}</select>
+          </label>
+          <label className="text-xs font-semibold">Situação do colab.
+            <select value={status} onChange={(e) => setStatus(e.target.value)} className={`${sel} mt-1`}><option value="">Todas</option>{situacoes.map((s) => <option key={s} value={s}>{rotuloStatus(s)}</option>)}</select>
+          </label>
+          <label className="col-span-2 text-xs font-semibold md:col-span-3 lg:col-span-1">Período comparado
+            <select value={modo} onChange={(e) => setModo(e.target.value as Modo)} className={`${sel} mt-1`}>
+              <option value="total">Todo o período registrado</option><option value="igual">Janelas iguais (antes = depois)</option>
+            </select>
+          </label>
+        </div>
+        {filtrando && (
+          <div className="af mt-3 flex items-center gap-3 text-xs">
+            <span className="muted">Mostrando <strong style={{ color: "var(--fg)" }}>{filtradas.length}</strong> colaboradores</span>
+            <button className="link" onClick={() => { setBase(""); setGerencia(""); setCoord(""); setStatus(""); setModo("total"); }}>Voltar ao padrão</button>
+          </div>
+        )}
+      </div>
+
+      {erro && <p className="alert af" role="alert">{erro}</p>}
+      {!dados && !erro && <div className="grid gap-4 lg:grid-cols-4">{[0, 1, 2, 3].map((n) => <div key={n} className="skel" style={{ height: 96 }} />)}</div>}
+
+      {dados && !dados.temSinistros && (
+        <p className="alert af" role="status">Ainda não há sinistros de trânsito importados. Importe a planilha de registros de acidente na aba Mapa de calor para ver o antes x depois.</p>
+      )}
+
+      {dados && (
+        <>
+          <Indicadores itens={[
+            { rot: `Colaboradores analisados · ${comOcorr} com ocorrência`, val: fmt(analisadas.length, 0), cor: "var(--i)" },
+            { rot: `Sinistros — redução (${tot.sinA} antes → ${tot.sinD} depois)`, val: red(tot.sinA, tot.sinD), cor: corRed(tot.sinA, tot.sinD) },
+            { rot: temExc ? `Excesso de velocidade — redução (${tot.excA} → ${tot.excD})` : "Excesso de velocidade", val: temExc ? red(tot.excA, tot.excD) : "Aguardando", cor: temExc ? corRed(tot.excA, tot.excD) : "var(--surface-3)" },
+            { rot: `Redução global (${tot.antes} antes → ${tot.depois} depois)`, val: red(tot.antes, tot.depois), cor: corRed(tot.antes, tot.depois) },
+          ]} />
+
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+            <Painel titulo="Antes x depois da Escola — global">
+              <Legenda />
+              <Par rotulo="Sinistros de trânsito" antes={tot.sinA} depois={tot.sinD} max={maxGlobal} />
+              {temExc
+                ? <Par rotulo="Excesso de velocidade" antes={tot.excA} depois={tot.excD} max={maxGlobal} />
+                : <p className="faint py-2 text-xs">Excesso de velocidade: aguardando a planilha (entra aqui e no total assim que for importada).</p>}
+              <div className="mt-1 border-t pt-1" style={{ borderColor: "var(--border)" }}>
+                <Par rotulo="Total de desvios" sub={temExc ? "sinistros + excesso" : "só sinistros, por enquanto"} antes={tot.antes} depois={tot.depois} max={maxGlobal} />
+              </div>
+            </Painel>
+
+            <Painel titulo="Resultado por colaborador">
+              {analisadas.length === 0 ? <p className="faint grid min-h-[8rem] place-items-center text-sm">Nenhum colaborador no filtro.</p> : (
+                <>
+                  <div className="flex h-7 overflow-hidden rounded-md" role="img" aria-label="Resultado por colaborador">
+                    {(["melhorou", "manteve", "piorou", "sem"] as Resultado[]).map((x) => contagem(x) > 0 && (
+                      <span key={x} className="grid place-items-center text-xs font-bold" title={`${ROTULO[x]}: ${contagem(x)}`}
+                        style={{ width: `${(contagem(x) / analisadas.length) * 100}%`, background: COR[x], color: x === "sem" ? "var(--fg-muted)" : "var(--p-fg)", minWidth: 2 }}>
+                        {contagem(x) / analisadas.length > 0.06 ? contagem(x) : ""}
+                      </span>
+                    ))}
+                  </div>
+                  <ul className="mt-3 divide-y text-sm" style={{ borderColor: "var(--border)" }}>
+                    {(["melhorou", "manteve", "piorou", "sem"] as Resultado[]).map((x) => (
+                      <li key={x}>
+                        <button type="button" onClick={() => setRes(res === x ? "" : x)} aria-pressed={res === x}
+                          className="flex w-full items-center gap-2 px-1 py-1.5 text-left" style={{ border: 0, background: res === x ? "var(--surface-2)" : "transparent", color: "inherit", font: "inherit", cursor: "pointer" }}>
+                          <span className="inline-block h-3 w-3 rounded-sm" style={{ background: COR[x], border: x === "sem" ? "1px solid var(--border)" : 0 }} />
+                          <span className="flex-1">{ROTULO[x]}</span>
+                          <strong style={{ fontVariantNumeric: "tabular-nums" }}>{contagem(x)}</strong>
+                          <span className="faint w-14 text-right text-xs">{fmt(analisadas.length ? (contagem(x) / analisadas.length) * 100 : 0)}%</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="faint mt-2 text-xs">Clique numa linha para filtrar a lista abaixo.</p>
+                </>
+              )}
+            </Painel>
+          </div>
+
+          <Painel titulo="Desvios antes x depois, por mês de participação na Escola">
+            {porMes.length === 0 ? <p className="faint grid min-h-[6rem] place-items-center text-sm">Sem dados para os filtros.</p> : (
+              <>
+                <Legenda />
+                {porMes.map(([m, v]) => <Par key={m} rotulo={rotuloMes(m)} sub={`${v.colabs} colaborador${v.colabs === 1 ? "" : "es"}`} antes={v.antes} depois={v.depois} max={maxMes} colunaRot="7.5rem" />)}
+              </>
+            )}
+          </Painel>
+
+          <section className="card au p-4 sm:p-5">
+            <div className="mb-4 grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end">
+              <p className="text-sm font-semibold">Colaboradores {res ? <>· <span className={`chip ${CHIP[res]} !py-0.5`}>{ROTULO[res]}</span> <button className="link text-xs" onClick={() => setRes("")}>limpar</button></> : null}</p>
+              <label className="text-xs font-semibold">Buscar
+                <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Nome ou matrícula" className={`${sel} mt-1`} />
+              </label>
+            </div>
+            {visiveis.length === 0 ? (
+              <p className="faint grid min-h-[8rem] place-items-center text-sm">Nenhum colaborador nesta lista.</p>
+            ) : (
+              <div className="tabela-wrap">
+                <table className="tabela">
+                  <thead><tr><th>Colaborador</th><th>Base</th><th>Gerência</th><th>Coordenador</th><th>Passou pela Escola</th><th className="text-right">Antes</th><th className="text-right">Depois</th><th>Resultado</th></tr></thead>
+                  <tbody>
+                    {visiveis.slice(0, mostrar).map((l) => (
+                      <tr key={l.colaboradorId}>
+                        <td style={{ minWidth: "14rem" }}><span className="font-semibold">{l.nome}</span><span className="faint block text-xs">Mat. {l.matricula ?? l.colaboradorId}</span></td>
+                        <td className="whitespace-nowrap font-semibold">{l.baseK}</td>
+                        <td className="whitespace-nowrap">{l.gerK}</td>
+                        <td className="whitespace-nowrap">{l.coordK}</td>
+                        <td className="whitespace-nowrap">{brData(l.marco)}</td>
+                        <td className="text-right font-semibold" style={{ fontVariantNumeric: "tabular-nums" }}>{l.antes}</td>
+                        <td className="text-right font-semibold" style={{ fontVariantNumeric: "tabular-nums" }}>{l.depois}</td>
+                        <td className="whitespace-nowrap"><span className={`chip ${CHIP[l.resultado]} !py-0.5`}>{ROTULO[l.resultado]}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {visiveis.length > mostrar && (
+              <div className="mt-4 flex items-center justify-center gap-3 text-sm">
+                <span className="muted">Mostrando {mostrar} de {visiveis.length}</span>
+                <button className="btn btn-g !px-3 !py-1.5 !text-sm" onClick={() => setMostrar((m) => m + PASSO)}>Mostrar mais</button>
+              </div>
+            )}
+          </section>
+
+          <p className="faint text-xs">
+            Só entram colaboradores que já fizeram a prova teórica ou a prática da Escola do Bom Condutor; a referência é a data da primeira participação. "Antes" = desvios anteriores a essa data; "depois" = posteriores.
+            {modo === "total"
+              ? " Neste modo conta todo o período registrado, então quem passou pela Escola há pouco tempo tem pouco “depois” para comparar; use “Janelas iguais” para comparar períodos do mesmo tamanho."
+              : ` No modo janelas iguais cada colaborador é comparado em períodos de mesma duração antes e depois da data${semJanela ? ` (${semJanela} sem período suficiente ficaram de fora)` : ""}.`}
+            {" "}Sinistros ligados a nomes que não estão na base não entram.
+            {tot.noDia > 0 ? ` ${tot.noDia} desvio(s) ocorreram no mesmo dia da Escola e não foram contados.` : ""}
+            {dados.periodo.inicio ? ` Período observado: ${brData(dados.periodo.inicio)} a ${brData(dados.periodo.fim)}.` : ""}
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
