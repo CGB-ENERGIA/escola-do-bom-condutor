@@ -246,20 +246,20 @@ export default function Aderencia() {
   const corRed = (a: number, d: number) => { const r = reducao(a, d); return r === null ? "var(--fg-muted)" : r > 0 ? "var(--p)" : r < 0 ? "var(--d)" : "var(--w)"; };
 
   const corFoto = (a: number, d: number) => ((reducao(a, d) ?? 0) >= 0 ? "verde" : "vermelho") as "verde" | "vermelho";
-  /** Slides 16:9 (duas colunas): resumo global e resultado; depois os desvios por mês de participação. */
+  /** Uma única imagem 16:9, em três colunas: global, resultado por colaborador e desvios por mês. */
   const montarFoto = () => {
     const partes = [base && `Base ${base}`, gerencia && `Gerência ${gerencia}`, coord && `Coordenador ${coord}`, status && `Colaborador ${rotuloStatus(status).toLowerCase()}`].filter(Boolean) as string[];
     partes.push(modo === "igual" ? "Janelas iguais antes e depois" : "Todo o período registrado");
     const global: FotoPainel = { titulo: "Antes x depois da Escola — global", tipo: "pares", itens: [
       { rotulo: "Sinistros", sub: "de trânsito", antes: tot.sinA, depois: tot.sinD },
       ...(temExc ? [{ rotulo: "Excesso de velocidade", antes: tot.excA, depois: tot.excD }] : []),
-      { rotulo: "Total de desvios", sub: temExc ? "sinistros + excesso" : "só sinistros, por enquanto", antes: tot.antes, depois: tot.depois },
+      { rotulo: "Total", sub: temExc ? "todos os desvios" : "só sinistros", antes: tot.antes, depois: tot.depois },
     ] };
     const resultado: FotoPainel = { titulo: "Resultado por colaborador", tipo: "empilhada", partes: [
       { rotulo: "Melhorou", valor: contagem("melhorou"), cor: "verde" }, { rotulo: "Manteve", valor: contagem("manteve"), cor: "ambar" },
       { rotulo: "Piorou", valor: contagem("piorou"), cor: "vermelho" }, { rotulo: "Sem ocorrências", valor: contagem("sem"), cor: "neutro" },
     ] };
-    const meses: FotoPainel = { titulo: "Desvios antes x depois, por mês de participação na Escola", tipo: "pares",
+    const meses: FotoPainel = { titulo: "Desvios por mês de participação", tipo: "pares",
       itens: porMes.map(([m, v]) => ({ rotulo: rotuloMes(m), sub: `${v.colabs} colaborador${v.colabs === 1 ? "" : "es"}`, antes: v.antes, depois: v.depois })) };
     return {
       titulo: "Indicadores de", destaque: "aderência", filtros: `Só quem passou pela Escola do Bom Condutor · ${partes.join(" · ")}`,
@@ -269,7 +269,7 @@ export default function Aderencia() {
         { rot: "Excesso de velocidade", val: temExc ? red(tot.excA, tot.excD) : "Aguardando", cor: "suave" as const },
         { rot: `Redução global (${tot.antes} → ${tot.depois})`, val: red(tot.antes, tot.depois), cor: corFoto(tot.antes, tot.depois) },
       ],
-      paginas: [[global, resultado], [meses]], colunas: 2 as const, arquivo: "fotografia-aderencia",
+      paginas: [[global, resultado, meses]], arquivo: "fotografia-aderencia",
     };
   };
 
