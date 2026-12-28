@@ -1,4 +1,4 @@
-import type { AvaliacaoPratica, Categoria, Colaborador, Evidencia, Sinistro, Tentativa } from "@ebc/shared";
+import type { AvaliacaoPratica, Categoria, Colaborador, Evidencia, Sinistro, ExcessoVelocidade, Tentativa } from "@ebc/shared";
 import { converterRegistros, type RegistroGestao } from "./sinistros";
 import { MemoryRepository, buscarEm, type Repository, type UsuarioReg } from "./repository";
 import { avaliacoesPraticasHistorico, colaboradores } from "./seed";
@@ -151,14 +151,27 @@ export class SupabaseRepository implements Repository {
         lista = converterRegistros(regs, await this.todos(), coord);
       }
     } catch (e) { console.warn("Gestão de Sinistro indisponível, usando a planilha importada:", e instanceof Error ? e.message : e); }
-    lista ??= (await this.ler<{ dados: Sinistro }>("sinistros", "dados")).map((r) => r.dados);
+    lista ??= (await this.ler<{ dados: Sinistro }>("sinistros", "dados", "&id=not.like.exc-*")).map((r) => r.dados);
     this.cacheSin = { em: Date.now(), lista };
     return lista;
   }
   async substituirSinistros(lista: Sinistro[]) {
-    const antes = await this.ler<{ id: string }>("sinistros", "id");
+    const antes = await this.ler<{ id: string }>("sinistros", "id", "&id=not.like.exc-*");
     for (let i = 0; i < lista.length; i += 200) await this.gravar("sinistros", lista.slice(i, i + 200).map((s) => ({ id: s.id, dados: s })));
     this.cacheSin = undefined;
+    const nova = new Set(lista.map((s) => s.id));
+    const sobrando = antes.map((x) => x.id).filter((id) => !nova.has(id));
+    for (let i = 0; i < sobrando.length; i += 50)
+      await this.req(`sinistros?id=in.(${sobrando.slice(i, i + 50).map((id) => `"${id}"`).join(",")})`, { method: "DELETE", prefer: "return=minimal" });
+  }
+
+  // Os excessos ficam na mesma tabela dos eventos de trânsito, com id "exc-…" (dispensa criar tabela nova).
+  async listarExcessos() {
+    return (await this.ler<{ dados: ExcessoVelocidade }>("sinistros", "dados", "&id=like.exc-*")).map((r) => r.dados);
+  }
+  async substituirExcessos(lista: ExcessoVelocidade[]) {
+    const antes = await this.ler<{ id: string }>("sinistros", "id", "&id=like.exc-*");
+    for (let i = 0; i < lista.length; i += 200) await this.gravar("sinistros", lista.slice(i, i + 200).map((s) => ({ id: s.id, dados: s })));
     const nova = new Set(lista.map((s) => s.id));
     const sobrando = antes.map((x) => x.id).filter((id) => !nova.has(id));
     for (let i = 0; i < sobrando.length; i += 50)

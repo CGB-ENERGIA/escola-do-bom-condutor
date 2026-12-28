@@ -9,6 +9,7 @@ import { chaveLogin, credenciaisFixas, exigirAdmin, exigirPainel, hashSenha, lim
 import { ErroPlanilha, gerentePadrao, importar, mesmoNome, normNome, siglaBase } from "../importacao";
 import { ehTransito, importarSinistros } from "../sinistros";
 import { calcularInsights } from "../insights";
+import { importarExcessos } from "../excessos";
 import type { Repository, UsuarioReg } from "../repository";
 import { colaboradores } from "../seed";
 
@@ -340,6 +341,22 @@ export function dashboardRoutes(repo: Repository) {
     return c.json(res satisfies InsightsRes);
   });
 
+  app.use("/excessos/*", exigirAdmin);
+
+  /** POST /api/dashboard/excessos/importar?aplicar=0|1&nome=arquivo.xlsx -> corpo = planilha com a aba "Banco". */
+  app.post("/excessos/importar", async (c) => {
+    const aplicar = c.req.query("aplicar") === "1";
+    if (aplicar && !editavel()) return c.json(somenteLeitura, 409);
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    if (bytes.length === 0 || bytes.length > 4 * 1024 * 1024) return c.json({ erro: "Envie um arquivo de até 4 MB." }, 413);
+    try {
+      return c.json(await importarExcessos({ bytes, nomeArquivo: c.req.query("nome") ?? "planilha", base: await repo.listarColaboradores(), aplicar, substituir: (l) => repo.substituirExcessos(l) }));
+    } catch (e) {
+      if (e instanceof ErroPlanilha) return c.json({ erro: e.message }, 400);
+      throw e;
+    }
+  });
+
   /* ---------- Mapa de calor: Escola do Bom Condutor x sinistros de trânsito ---------- */
   app.use("/sinistros/*", exigirAdmin);
 
@@ -579,15 +596,25 @@ export function dashboardRoutes(repo: Repository) {
     for (const s of todos.filter(ehTransito)) if (s.colaboradorId) (sin.get(s.colaboradorId) ?? sin.set(s.colaboradorId, []).get(s.colaboradorId)!)
       .push({ data: s.data.slice(0, 10), tipo: "sinistro", texto: [s.definicao ?? "Sinistro de trânsito", s.envolvidos && `envolvidos: ${s.envolvidos.toLowerCase()}`, s.gravidade && `gravidade: ${s.gravidade.toLowerCase()}`].filter(Boolean).join(" · ") });
 
+    let excessos: Awaited<ReturnType<Repository["listarExcessos"]>> = [];
+    try { excessos = await repo.listarExcessos(); }
+    catch (e) { if (!(e instanceof Error && e.message.includes("Tabela não encontrada"))) throw e; }
+    const exc = new Map<string, RegistroAderencia["detalhes"]>();
+    for (const x of excessos) if (x.colaboradorId) (exc.get(x.colaboradorId) ?? exc.set(x.colaboradorId, []).get(x.colaboradorId)!)
+      .push({ data: x.data, tipo: "excesso", texto: [x.velocidade && `${x.velocidade} km/h`, x.tempo && `${x.tempo} acima`, x.placa && `placa ${x.placa}`].filter(Boolean).join(" · ") || "Excesso de velocidade" });
+
     const registros: RegistroAderencia[] = (await repo.listarColaboradores())
       .filter((x) => x.situacao !== "TESTE" && x.base !== "TESTE" && x.gerencia !== "TESTE" && marcos.has(x.id))
       .map((x) => ({
         colaboradorId: x.id, nome: x.nome, matricula: x.matricula, base: x.base, gerencia: x.gerencia, coordenador: x.gerente ?? null, situacaoColab: x.situacao ?? "ATIVO",
-        marco: marcos.get(x.id)!, sinistros: (sin.get(x.id) ?? []).map((d) => d.data).sort(), excessos: [], detalhes: (sin.get(x.id) ?? []).sort((a, b) => a.data.localeCompare(b.data)),
+        marco: marcos.get(x.id)!, sinistros: (sin.get(x.id) ?? []).map((d) => d.data).sort(), excessos: (exc.get(x.id) ?? []).map((d) => d.data).sort(),
+        detalhes: [...(sin.get(x.id) ?? []), ...(exc.get(x.id) ?? [])].sort((a, b) => a.data.localeCompare(b.data)),
       }))
       .sort((a, b) => a.nome.localeCompare(b.nome));
     const datas = todos.filter(ehTransito).map((s) => s.data.slice(0, 10)).sort();
-    return c.json({ registros, periodo: { inicio: datas[0] ?? null, fim: diaBr(new Date().toISOString()) }, temSinistros: datas.length > 0, temExcessos: false } satisfies AderenciaRes);
+    const primeiroExc = excessos.map((x) => x.data).sort()[0] ?? null;
+    const inicio = [datas[0], primeiroExc].filter(Boolean).sort()[0] ?? null, inicioComum = [datas[0], primeiroExc].filter(Boolean).sort().at(-1) ?? null;
+    return c.json({ registros, periodo: { inicio, inicioComum, fim: diaBr(new Date().toISOString()) }, temSinistros: datas.length > 0, temExcessos: excessos.length > 0 } satisfies AderenciaRes);
   });
 
   /**

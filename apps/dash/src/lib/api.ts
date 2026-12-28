@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
-  AderenciaRes, AusentesAcao, BaseColaboradoresRes, CoberturaRes, Colaborador, CruzamentoRes, DashboardPraticaRes, DashboardTeoricaRes, DetalheTeoricaRes, ImportacaoRes, ImportacaoSinistrosRes, InsightsRes, LoginInstrutorRes, MapaCalorRes, PapelUsuario, Usuario, UsuariosRes,
+  AderenciaRes, ImportacaoExcessosRes, AusentesAcao, BaseColaboradoresRes, CoberturaRes, Colaborador, CruzamentoRes, DashboardPraticaRes, DashboardTeoricaRes, DetalheTeoricaRes, ImportacaoRes, ImportacaoSinistrosRes, InsightsRes, LoginInstrutorRes, MapaCalorRes, PapelUsuario, Usuario, UsuariosRes,
 } from "@ebc/shared";
 
 /** Campos do formulário de usuário (a senha só é enviada quando preenchida). */
@@ -72,6 +72,9 @@ export const api = {
     fetch(`/api/dashboard/usuarios/${encodeURIComponent(id)}`, { method: "DELETE", headers: auth() }).then(json<{ ok: boolean }>),
   /* ---- Mapa de calor: Escola x sinistros de trânsito ---- */
   mapaCalor: () => fetch("/api/dashboard/mapa-calor", { headers: auth(), cache: "no-store" }).then(json<MapaCalorRes>),
+  importarExcessos: (arquivo: File, aplicar: boolean) =>
+    fetch(`/api/dashboard/excessos/importar?aplicar=${aplicar ? 1 : 0}&nome=${encodeURIComponent(arquivo.name)}`,
+      { method: "POST", headers: auth(), body: arquivo }).then(json<ImportacaoExcessosRes>),
   importarSinistros: (arquivo: File, aplicar: boolean) =>
     fetch(`/api/dashboard/sinistros/importar?aplicar=${aplicar ? 1 : 0}&nome=${encodeURIComponent(arquivo.name)}`,
       { method: "POST", headers: auth(), body: arquivo }).then(json<ImportacaoSinistrosRes>),

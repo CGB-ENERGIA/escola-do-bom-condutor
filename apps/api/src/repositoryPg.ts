@@ -1,5 +1,5 @@
 import postgres from "postgres";
-import type { AvaliacaoPratica, Categoria, Colaborador, Evidencia, Sinistro, Tentativa } from "@ebc/shared";
+import type { AvaliacaoPratica, Categoria, Colaborador, Evidencia, Sinistro, ExcessoVelocidade, Tentativa } from "@ebc/shared";
 import { MemoryRepository, buscarEm, type Repository, type UsuarioReg } from "./repository";
 import { avaliacoesPraticasHistorico, colaboradores } from "./seed";
 
@@ -127,16 +127,29 @@ export class PgRepository implements Repository {
 
   async listarSinistros() {
     await this.iniciar();
-    return (await this.sql<{ dados: Sinistro }[]>`select dados from sinistros order by dados->>'data'`).map((r) => r.dados);
+    return (await this.sql<{ dados: Sinistro }[]>`select dados from sinistros where id not like 'exc-%' order by dados->>'data'`).map((r) => r.dados);
   }
   async substituirSinistros(lista: Sinistro[]) {
     await this.iniciar();
     await this.sql.begin(async (tx) => {
-      await tx`delete from sinistros`;
+      await tx`delete from sinistros where id not like 'exc-%'`;
       for (let i = 0; i < lista.length; i += 200) {
         const linhas = lista.slice(i, i + 200).map((s) => ({ id: s.id, dados: tx.json(s as never) }));
         await tx`insert into sinistros ${tx(linhas, "id", "dados")}`;
       }
+    });
+  }
+
+  // Os excessos ficam na mesma tabela dos eventos de trânsito, com id "exc-…".
+  async listarExcessos() {
+    await this.iniciar();
+    return (await this.sql<{ dados: ExcessoVelocidade }[]>`select dados from sinistros where id like 'exc-%'`).map((r) => r.dados);
+  }
+  async substituirExcessos(lista: ExcessoVelocidade[]) {
+    await this.iniciar();
+    await this.sql.begin(async (tx) => {
+      await tx`delete from sinistros where id like 'exc-%'`;
+      for (let i = 0; i < lista.length; i += 200) await tx`insert into sinistros ${tx(lista.slice(i, i + 200).map((s) => ({ id: s.id, dados: tx.json(s as never) })), "id", "dados")}`;
     });
   }
 

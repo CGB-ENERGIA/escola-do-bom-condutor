@@ -362,6 +362,34 @@ export type CruzamentoRes = { demo: boolean; registros: RegistroCruzamento[] };
 export type RegistroCobertura = RegistroCruzamento & { funcao: string | null };
 export type CoberturaRes = { registros: RegistroCobertura[] };
 
+/* ---------- Excesso de velocidade (aba "Banco" da planilha) ---------- */
+export type ExcessoVelocidade = {
+  /** Começa com "exc-". */
+  id: string;
+  data: string;
+  /** Nome como veio na planilha (maiúsculo, sem acento). */
+  condutor: string;
+  colaboradorId: string | null;
+  vinculo: "exato" | "aproximado" | "nenhum";
+  placa: string | null;
+  prefixo: string | null;
+  base: string | null;
+  velocidade: number | null;
+  tempo: string | null;
+};
+export type ImportacaoExcessosRes = {
+  aplicada: boolean;
+  arquivo: string;
+  /** Linhas de excesso na planilha e registros gerados (um por condutor). */
+  eventos: number;
+  registros: number;
+  compartilhados: number;
+  ignorados: string[];
+  vinculados: { exato: number; aproximado: number; nenhum: number };
+  aproximados: { nome: string; colaborador: string }[];
+  semVinculo: string[];
+};
+
 /* ---------- Aderência: desvios antes x depois da Escola (só quem passou por ela) ---------- */
 /** Um colaborador que já passou pela Escola do Bom Condutor e as datas dos desvios dele. */
 export type RegistroAderencia = {
@@ -383,8 +411,8 @@ export type RegistroAderencia = {
 };
 export type AderenciaRes = {
   registros: RegistroAderencia[];
-  /** Início e fim do período observado (AAAA-MM-DD); o início é o do primeiro desvio registrado. */
-  periodo: { inicio: string | null; fim: string };
+  /** Período observado (AAAA-MM-DD). `inicio` = primeiro desvio; `inicioComum` = a partir de quando todas as fontes têm dados. */
+  periodo: { inicio: string | null; inicioComum: string | null; fim: string };
   /** Há planilha de sinistros importada. */
   temSinistros: boolean;
   /** Há planilha de excessos de velocidade importada. */

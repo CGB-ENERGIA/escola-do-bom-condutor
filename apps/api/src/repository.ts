@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { AvaliacaoPratica, Colaborador, Evidencia, Questao, Categoria, Sinistro, Tentativa, Usuario } from "@ebc/shared";
+import type { AvaliacaoPratica, Colaborador, Evidencia, Questao, Categoria, Sinistro, ExcessoVelocidade, Tentativa, Usuario } from "@ebc/shared";
 
 /** Usuário como guardado no banco: o mesmo de `Usuario` + sal e hash da senha. */
 export type UsuarioReg = Usuario & { salt: string; hash: string };
@@ -34,6 +34,9 @@ export interface Repository {
   /** Registros de acidente (planilha). `substituirSinistros` troca o conjunto inteiro pelo da planilha nova. */
   listarSinistros(): Promise<Sinistro[]>;
   substituirSinistros(lista: Sinistro[]): Promise<void>;
+  /** Excessos de velocidade (planilha). */
+  listarExcessos(): Promise<ExcessoVelocidade[]>;
+  substituirExcessos(lista: ExcessoVelocidade[]): Promise<void>;
   salvarEvidencia(meta: Evidencia, imagem: Uint8Array): Promise<void>;
   getEvidencia(id: string): Promise<Evidencia | null>;
   getEvidenciaImagem(id: string): Promise<Uint8Array | null>;
@@ -90,6 +93,9 @@ export class MemoryRepository implements Repository {
   private sinistros = new Map<string, Sinistro>();
   async listarSinistros() { return [...this.sinistros.values()]; }
   async substituirSinistros(lista: Sinistro[]) { this.sinistros = new Map(lista.map((s) => [s.id, s])); }
+  private excessos: ExcessoVelocidade[] = [];
+  async listarExcessos() { return this.excessos; }
+  async substituirExcessos(lista: ExcessoVelocidade[]) { this.excessos = lista; }
 
   async salvarEvidencia(meta: Evidencia, imagem: Uint8Array) {
     await mkdir(PASTA, { recursive: true });

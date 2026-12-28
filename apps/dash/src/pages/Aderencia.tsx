@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
-import type { RegistroAderencia } from "@ebc/shared";
+import type { ImportacaoExcessosRes, RegistroAderencia } from "@ebc/shared";
 import { CabecalhoPagina } from "../components/Layout";
 import { Painel, fmt } from "../components/Graficos";
-import { api, useAtualizacao } from "../lib/api";
+import { api, sessao, useAtualizacao } from "../lib/api";
 import { BotaoFotografia, type FotoPainel } from "../lib/fotografia";
 import { Modal } from "./Configuracao";
 import { Indicadores, SEM, ordenarStatus, rotuloStatus, siglaBase } from "../lib/filtros";
@@ -176,6 +176,56 @@ const Legenda = () => (
   </div>
 );
 
+/** Importa a aba "Banco" da planilha de excesso de velocidade: primeiro a prévia, depois a confirmação. */
+function ImportarExcessos({ onFechar }: { onFechar: () => void }) {
+  const [arquivo, setArquivo] = useState<File>();
+  const [previa, setPrevia] = useState<ImportacaoExcessosRes>();
+  const [ocupado, setOcupado] = useState(false);
+  const [erro, setErro] = useState<string>();
+  async function rodar(aplicar: boolean) {
+    if (!arquivo) return;
+    setErro(undefined); setOcupado(true);
+    try { setPrevia(await api.importarExcessos(arquivo, aplicar)); }
+    catch (e) { setErro((e as Error).message); }
+    finally { setOcupado(false); }
+  }
+  const lista = (titulo: string, itens: string[]) => itens.length > 0 && (
+    <details className="text-sm">
+      <summary className="cursor-pointer font-semibold">{titulo} ({itens.length})</summary>
+      <ul className="mt-2 max-h-48 space-y-0.5 overflow-y-auto pl-1 text-xs">{itens.map((t) => <li key={t} className="muted">{t}</li>)}</ul>
+    </details>
+  );
+  return (
+    <Modal titulo="Importar excessos de velocidade" onFechar={onFechar} largo>
+      <div className="space-y-4">
+        <p className="muted text-sm">Envie a planilha <strong>.xlsx</strong> com a aba <strong>Banco</strong> (colunas DATA, PLACA, CONDUTOR…). Ela <strong>substitui</strong> os excessos atuais. Nada muda até você confirmar.</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <input type="file" accept=".xlsx" onChange={(e) => { setArquivo(e.target.files?.[0]); setPrevia(undefined); setErro(undefined); }} className="text-sm" />
+          <button className="btn btn-g !py-2 !text-sm" onClick={() => rodar(false)} disabled={!arquivo || ocupado}>Analisar planilha</button>
+        </div>
+        {erro && <p className="alert af" role="alert">{erro}</p>}
+        {previa && (
+          <div className="af space-y-3">
+            <p className="text-sm"><strong>{previa.eventos}</strong> excessos na planilha, <strong>{previa.registros}</strong> registros por condutor ({previa.compartilhados} com dois condutores).</p>
+            <p className="text-sm">Ligados ao cadastro: <strong>{previa.vinculados.exato}</strong> exatos, <strong>{previa.vinculados.aproximado}</strong> aproximados e <strong>{previa.vinculados.nenhum}</strong> sem cadastro.</p>
+            {lista("Nomes ligados por aproximação: confira", previa.aproximados.map((a) => `${a.nome} → ${a.colaborador}`))}
+            {lista("Sem cadastro na base (não entram)", previa.semVinculo)}
+            {lista("Linhas ignoradas", previa.ignorados)}
+            {previa.aplicada ? (
+              <p className="chip chip-ok" role="status" style={{ padding: ".6rem .9rem" }}>Importação concluída.</p>
+            ) : (
+              <div className="flex justify-end gap-3">
+                <button className="btn btn-g" onClick={onFechar} disabled={ocupado}>Cancelar</button>
+                <button className="btn btn-p" onClick={() => rodar(true)} disabled={ocupado}>Importar {previa.registros} registros</button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
 /** Desvios antes x depois da Escola do Bom Condutor, só para quem já passou por ela. */
 export default function Aderencia() {
   const { dados, erro, atualizadoEm } = useAtualizacao(() => api.aderencia(), "aderencia");
@@ -190,6 +240,9 @@ export default function Aderencia() {
   useEffect(() => { setMostrar(PASSO); }, [base, gerencia, coord, status, modo, res, busca]);
   const [tip, setTip] = useState<(Detalhe & { x: number; y: number }) | null>(null);
   const [aberto, setAberto] = useState<Detalhe | null>(null);
+  const [importando, setImportando] = useState(false);
+  const papel = sessao.get()?.papel;
+  const ehAdmin = !papel || papel === "admin";
   /** Eventos de mouse, toque e teclado que abrem o cartão de uma barra. */
   const dica = (titulo: string, linhas: () => Linha[], tipo?: Evento["tipo"]) => {
     const abrir = (x: number, y: number) => setTip({ titulo, pessoas: envolvidos(linhas(), tipo), x, y });
@@ -206,7 +259,8 @@ export default function Aderencia() {
 
   const todas: Linha[] = useMemo(() => {
     if (!dados) return [];
-    const inicio = dados.periodo.inicio ? `${dados.periodo.inicio.slice(0, 7)}-01` : null;
+    // nas janelas iguais só vale o período em que todas as fontes (sinistros e excessos) têm dados
+    const inicio = dados.periodo.inicioComum ? `${dados.periodo.inicioComum.slice(0, 7)}-01` : null;
     return dados.registros.map((r) => ({
       ...r, baseK: siglaBase(r.base), gerK: r.gerencia ?? SEM, coordK: r.coordenador ?? SEM, statusK: r.situacaoColab ?? "ATIVO",
       ...comparar(r, modo, inicio, dados.periodo.fim),
@@ -277,6 +331,7 @@ export default function Aderencia() {
     <section className="space-y-5">
       <CabecalhoPagina titulo="Indicadores de" destaque="aderência" sub="Desvios antes x depois da Escola do Bom Condutor, só de quem já passou por ela." atualizadoEm={atualizadoEm}>
         {dados && dados.temSinistros && analisadas.length > 0 && <BotaoFotografia montar={montarFoto} />}
+        {ehAdmin && <button type="button" className="btn btn-g !px-3.5 !py-2 !text-sm" onClick={() => setImportando(true)}>Importar excessos</button>}
       </CabecalhoPagina>
 
       <div className="card au d1 p-4 sm:p-5">
@@ -423,6 +478,7 @@ export default function Aderencia() {
           </p>
         </>
       )}
+      {importando && createPortal(<ImportarExcessos onFechar={() => setImportando(false)} />, document.body)}
       {tip && !aberto && <CartaoDesvios {...tip} />}
       {aberto && createPortal(
         <Modal titulo={aberto.titulo} largo onFechar={() => setAberto(null)}>
